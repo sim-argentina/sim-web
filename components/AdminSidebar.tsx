@@ -108,6 +108,13 @@ export default function AdminSidebar({ role }: Props) {
       roles: ["admin"],
     },
     {
+      // Presupuestos y venta de simuladores, y eventos de alquiler. Solo admin (también lo
+      // exigen middleware.ts, el layout del módulo y cada API). Independiente de Finanzas.
+      label: "Ventas y alquileres",
+      href: "/admin/ventas-alquileres",
+      roles: ["admin"],
+    },
+    {
       // Terminales de SIM Control y verificación de jornadas. Solo admin: desde acá se generan y
       // revocan credenciales de máquina.
       label: "SIM Control",

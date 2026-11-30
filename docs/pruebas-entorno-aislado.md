@@ -99,6 +99,43 @@ va entre `mensualidades-m5c2` y `mensualidades-b6`. No se aplican los `*.previo.
 Paridad verificada contra producción: **106 tablas, 83 funciones propias, 323 índices, 99 claves
 foráneas, 106 tablas con RLS y 17 triggers** en los dos lados.
 
+### Problema conocido: reaplicar M8C.1 sin `--reset`
+
+Documentado el 29/11/2026; **Mensualidades no se modificó**. Afecta solo a la base local, cuando se
+corre `npm run pruebas:esquema` **sin** `--reset` sobre una base donde M8C.1 ya estaba aplicado.
+Desde cero (`npm run pruebas:reset`) la cadena entra limpia. En Producción cada migración se aplicó
+una sola vez.
+
+- **Dónde:** `db/mensualidades-m8c1-fin-de-semana.sql`, línea 53. La sentencia
+  `create function public.mensualidad_horario_valido(p_fecha date, p_hora text, p_duracion integer)`
+  no lleva `or replace`.
+- **Mensaje** (psql lo informa en la línea 80, donde termina la sentencia):
+
+  ```
+  psql:<stdin>:80: ERROR:  function "mensualidad_horario_valido" already exists with same argument types
+  ```
+
+- **Por qué deja Mensualidades rota y no solo «un archivo fallido»:**
+  - `aplicar-esquema.mjs` corre cada archivo sin transacción propia.
+  - Cuando falla la línea 53, de M8C.1 ya se ejecutaron la línea 43 y los dos `drop function` de
+    las líneas 50–51, que borran `mensualidad_termina_antes_del_cierre`.
+  - Lo que viene después de la falla (sección 3, «Alta de la reserva», y la reprogramación) no se
+    recrea.
+  - Pero en la misma corrida los archivos anteriores (`mensualidades-m5c1-restricciones.sql`,
+    `mensualidades-m7-admin.sql`, `mensualidades-m8c-simuladores-1-4.sql`) volvieron a crear
+    `crear_reserva_mensualidad` y `reprogramar_reserva_mensualidad` apuntando a la función que
+    M8C.1 acaba de borrar.
+  - Resultado: reservar o reprogramar una mensualidad da 500.
+  - El script sigue con los archivos siguientes y termina con código 1.
+- **Cómo se comprueba:**
+  `select count(*) from pg_proc where prosrc ~ 'mensualidad_termina_antes_del_cierre';` tiene que dar
+  **0**. El 29/11/2026, la base local daba 0.
+- **Cómo se reprodujo sin tocar nada:** corriendo el archivo con `psql --single-transaction`. La falla
+  revierte todo; la huella (md5) de las funciones de Mensualidades fue idéntica antes y después.
+- **Si pasa:** aplicar el archivo desde la sección «3) Alta de la reserva» (línea 82 en adelante), o
+  usar `npm run pruebas:reset`. El arreglo de fondo, `create or replace` en la línea 53, es un cambio
+  de Mensualidades y queda pendiente de decisión.
+
 ## Datos de prueba
 
 La base local arranca con la configuración que crean los propios archivos de `db/`

@@ -240,6 +240,10 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
   también como poscontrol en Producción después de migrar; tiene que terminar en
   `RESULTADO VA-B0 | t | 24 de 24`.
 - `db/orden.txt` lo incluye como 13m.
+- Reaplicar toda la cadena sin `--reset` sobre una base existente falla en M8C.1 y deja Mensualidades
+  rota. Mientras tanto, este archivo se aplica solo, como arriba. Detalle en
+  [../pruebas-entorno-aislado.md](../pruebas-entorno-aislado.md), «Problema conocido: reaplicar M8C.1
+  sin `--reset`».
 - Publicar (solo con autorización del owner): SQL por MCP **antes** que la app, verificación en
   Producción y recién después merge y deploy de B1.
 
@@ -255,8 +259,8 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 
 | Bloque | Alcance | Estado |
 |---|---|---|
-| B0 | Base, cálculo y esta documentación | Implementado y verificado en local; sin migrar |
-| B1 | Acceso (menú, `ADMIN_ONLY` del middleware, layout, APIs con `requireAdmin`), catálogo, presupuestos (editor, estados, duplicar) | Pendiente |
+| B0 | Base, cálculo y esta documentación | Implementado y verificado en local; commit local `477fda1`; sin migrar |
+| B1 | Acceso (menú, `ADMIN_ONLY` del middleware, layout, APIs con `requireAdmin`), catálogo, presupuestos (editor, estados, duplicar). Guía: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) | Implementado y verificado en local; sin push ni migrar |
 | B2 | Eventos de alquiler: ficha, ingresos y costos, finalizar, reabrir y anular, resumen y listado | Pendiente |
 | B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado | Pendiente |
 | B4 | QA en celular y escritorio, guía de uso y publicación | Pendiente |

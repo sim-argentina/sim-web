@@ -78,7 +78,7 @@ export async function middleware(request: NextRequest) {
 
   // Páginas solo-admin: el staff no debe verlas (datos protegidos igual por las
   // APIs con requireAdmin, esto evita mostrar la cáscara y aplica mínimo privilegio).
-  const ADMIN_ONLY = ["/admin/codigos", "/admin/bloqueos", "/admin/finanzas", "/admin/colectivo/productos", "/admin/colectivo/categorias-caja", "/admin/interacciones/analisis", "/admin/crm"];
+  const ADMIN_ONLY = ["/admin/codigos", "/admin/bloqueos", "/admin/finanzas", "/admin/colectivo/productos", "/admin/colectivo/categorias-caja", "/admin/interacciones/analisis", "/admin/crm", "/admin/ventas-alquileres"];
   if (
     role !== "admin" &&
     ADMIN_ONLY.some((p) => pathname === p || pathname.startsWith(p + "/"))
