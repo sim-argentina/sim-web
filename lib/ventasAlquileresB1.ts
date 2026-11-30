@@ -25,6 +25,8 @@ export type PresupuestoDto = {
   costoTotal: Centavos; precioObjetivo: Centavos; precioTotal: Centavos;
   version: number; creadoEn: string; actualizadoEn: string; enviadoEn: string | null; descartadoEn: string | null;
   items: ItemDto[];
+  /** Solo en la lectura de un presupuesto (GET): sus ventas, la vigente y las anuladas (B3). */
+  ventas?: Array<{ id: string; fecha: string; importeAcordado: Centavos; anulada: boolean }>;
 };
 export type PresupuestoFilaDto = Omit<PresupuestoDto, "items" | "traslado" | "instalacion" | "notas" | "duplicadoDe" | "precioFinal" | "margenBp"> & {
   margenBp: number; precioFinal: Centavos | null; lineas: number;
@@ -50,7 +52,10 @@ export const TEXTO_ACCION: Record<AccionEstado, string> = {
   duplicar: "Duplicar",
 };
 
-/** Qué se puede hacer con un presupuesto en cada estado (B1; registrar la venta llega en B3). */
+/** Se puede registrar la venta en borrador y en enviado, con costos cargados (la base lo exige igual). */
+export const puedeVender = (estado: EstadoPresupuesto) => estado === "borrador" || estado === "enviado";
+
+/** Qué se puede hacer con un presupuesto en cada estado (registrar la venta: puedeVender, B3). */
 export function accionesPermitidas(estado: EstadoPresupuesto): { editar: boolean; acciones: AccionEstado[] } {
   switch (estado) {
     case "borrador":
@@ -101,13 +106,18 @@ const CAMPOS_LINEA: Record<string, string> = {
   opcion_id: "la opción del catálogo ya no existe",
   categoria: "la categoría admite hasta 60 caracteres",
 };
+const CAMPOS_MOVIMIENTO: Record<string, string> = {
+  fecha: "la fecha tiene que ser de hoy o anterior",
+  concepto: "falta el concepto (hasta 120 caracteres)",
+  importe: "el importe tiene que ser mayor que $ 0",
+};
 const CODIGOS: Record<string, string> = {
   "fuera_de_rango:costo_total": "Los costos superan el máximo admitido ($ 9.999.999.999,99).",
   "fuera_de_rango:precio_objetivo": "El precio objetivo supera el máximo admitido. Revisá los costos o bajá el margen.",
   servicios_superan_total: "Los cobros fijos de traslado e instalación superan el precio total.",
   version_desactualizada: "Otra pestaña o dispositivo guardó cambios antes. Recargá la última versión para seguir.",
   presupuesto_no_editable: "Este presupuesto ya no se puede editar: está vendido o descartado.",
-  presupuesto_incompleto: "Para enviarlo hace falta cargar al menos un costo.",
+  presupuesto_incompleto: "Para enviarlo o venderlo hace falta cargar al menos un costo.",
   transicion_invalida: "Ese cambio no es posible desde el estado actual. Recargá la página.",
   presupuesto_no_encontrado: "El presupuesto no existe.",
   nombre_repetido: "Ya existe uno con ese nombre.",
@@ -126,7 +136,7 @@ const CODIGOS: Record<string, string> = {
   acordado_menor_que_cobrado: "El importe acordado no puede quedar por debajo de lo ya cobrado. Anulá o corregí antes algún cobro.",
   movimiento_no_encontrado: "El movimiento ya no existe. Recargá la página.",
   movimiento_anulado: "Ese movimiento ya fue anulado o corregido, quizás desde otra pestaña. Recargá la página.",
-  presupuesto_no_vendible: "Ese presupuesto no se puede vender en su estado actual.",
+  presupuesto_no_vendible: "Ese presupuesto ya no se puede vender: está vendido o descartado (quizás desde otra pestaña). Recargá la página.",
   "fuera_de_rango:costos": "Los costos superan el máximo admitido ($ 9.999.999.999,99).",
   "datos_invalidos:accion": "La solicitud no es válida. Recargá la página.",
   "datos_invalidos:clave": "La solicitud no es válida. Recargá la página.",
@@ -137,6 +147,8 @@ const CODIGOS: Record<string, string> = {
 export function mensajeError(codigo: string | undefined | null): string {
   if (!codigo) return "No se pudo completar la acción.";
   if (CODIGOS[codigo]) return CODIGOS[codigo];
+  const inicial = /^datos_invalidos:(ingresos|costos)\[(\d+)\](?:\.([a-z_]+))?$/.exec(codigo);
+  if (inicial) return `${inicial[1] === "ingresos" ? "Cobro" : "Costo"} ${inicial[2]}: ${CAMPOS_MOVIMIENTO[inicial[3] ?? ""] ?? "revisá los datos"}.`;
   const linea = /^datos_invalidos:items\[(\d+)\](?:\.([a-z_]+))?$/.exec(codigo);
   if (linea) return `Línea ${linea[1]}: ${CAMPOS_LINEA[linea[2] ?? ""] ?? "revisá los datos"}.`;
   const campo = /^datos_invalidos:([a-z_]+)$/.exec(codigo);

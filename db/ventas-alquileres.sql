@@ -20,8 +20,10 @@
 --   · va_operaciones                venta (desde un presupuesto) o evento de alquiler. La venta
 --                                   copia del presupuesto el costo total (costo_estimado) y el
 --                                   PRECIO OBJETIVO (precio_objetivo), la referencia para
---                                   comparar contra el presupuesto original. El precio final
---                                   del presupuesto y el importe acordado quedan aparte.
+--                                   comparar contra el presupuesto original. También copia el
+--                                   precio final y el margen objetivo (B3): si la venta se anula y
+--                                   el presupuesto se vuelve a editar, la venta conserva todo.
+--                                   El precio final del presupuesto y el importe acordado, aparte.
 --   · va_movimientos                ingresos recibidos y costos reales. No se editan: se anulan con
 --                                   motivo, o se corrigen (B2: anular y cargar el reemplazo, con
 --                                   reemplaza_id, en una sola transacción).
@@ -128,6 +130,9 @@ create table if not exists public.va_operaciones (
   costo_estimado numeric(12,2) check (costo_estimado is null or costo_estimado >= 0),
   presupuesto_id uuid references public.va_presupuestos (id),
   precio_objetivo numeric(12,2) check (precio_objetivo is null or precio_objetivo > 0),
+  -- B3: copias del presupuesto al vender (el presupuesto vuelve a editarse si se anula la venta).
+  precio_final numeric(12,2) check (precio_final is null or precio_final > 0),
+  margen_objetivo numeric(5,2) check (margen_objetivo is null or (margen_objetivo >= 0 and margen_objetivo <= 90)),
   lugar text check (lugar is null or (char_length(lugar) between 1 and 160 and lugar = btrim(lugar))),
   simuladores integer check (simuladores is null or simuladores between 1 and 50),
   notas text check (notas is null or char_length(notas) between 1 and 2000),
@@ -140,8 +145,9 @@ create table if not exists public.va_operaciones (
   actualizado_en timestamptz not null default now(),
   constraint va_operaciones_tipo_chk check (
     (tipo = 'venta' and presupuesto_id is not null and costo_estimado is not null and precio_objetivo is not null
-      and lugar is null and simuladores is null)
-    or (tipo = 'alquiler' and presupuesto_id is null and precio_objetivo is null and simuladores is not null)),
+      and margen_objetivo is not null and lugar is null and simuladores is null)
+    or (tipo = 'alquiler' and presupuesto_id is null and precio_objetivo is null and precio_final is null and margen_objetivo is null
+      and simuladores is not null)),
   constraint va_operaciones_finalizada_chk check ((estado = 'finalizada') = (finalizada_en is not null)),
   constraint va_operaciones_anulada_chk check ((anulada_en is null) = (anulada_motivo is null))
 );
@@ -648,8 +654,8 @@ begin
   if old.anulada_en is not null then
     raise exception 'operacion_anulada' using errcode = '55000';
   end if;
-  if (new.clave, new.tipo, new.presupuesto_id, new.precio_objetivo, new.creado_en)
-     is distinct from (old.clave, old.tipo, old.presupuesto_id, old.precio_objetivo, old.creado_en)
+  if (new.clave, new.tipo, new.presupuesto_id, new.precio_objetivo, new.precio_final, new.margen_objetivo, new.creado_en)
+     is distinct from (old.clave, old.tipo, old.presupuesto_id, old.precio_objetivo, old.precio_final, old.margen_objetivo, old.creado_en)
      or (old.tipo = 'venta' and new.costo_estimado is distinct from old.costo_estimado) then
     raise exception 'operacion_inmutable' using errcode = '55000';
   end if;
@@ -1163,8 +1169,9 @@ begin
   v_finalizar := coalesce(public.va_bool(v_datos, 'finalizar'), false);
 
   insert into public.va_operaciones (clave, tipo, nombre, cliente, fecha, importe_acordado, costo_estimado, presupuesto_id,
-    precio_objetivo, notas)
-  values (p_clave, 'venta', pr.referencia, pr.cliente, v_fecha, v_importe, pr.costo_total, pr.id, pr.precio_objetivo, v_notas)
+    precio_objetivo, precio_final, margen_objetivo, notas)
+  values (p_clave, 'venta', pr.referencia, pr.cliente, v_fecha, v_importe, pr.costo_total, pr.id, pr.precio_objetivo, pr.precio_final,
+    pr.margen_objetivo, v_notas)
   returning * into op;
   v_cobrado := public.va_movimientos_alta(op.id, v_datos -> 'ingresos', 'ingreso', 'ingresos');
   v_costos := public.va_movimientos_alta(op.id, v_datos -> 'costos', 'costo', 'costos');

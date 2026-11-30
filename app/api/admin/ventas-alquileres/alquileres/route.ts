@@ -1,8 +1,6 @@
-import { cuerpoMutacion, esObjeto, esUuid, json, leer, responderOperacion, soloAdmin } from "@/lib/ventasAlquileresHttp";
-import { listarOperaciones, rpc, type FiltroOperaciones } from "@/lib/ventasAlquileresServer";
+import { cuerpoMutacion, esObjeto, esUuid, filtroOperaciones, json, leer, responderOperacion, soloAdmin } from "@/lib/ventasAlquileresHttp";
+import { listarOperaciones, rpc } from "@/lib/ventasAlquileresServer";
 import { mensajeError } from "@/lib/ventasAlquileresB1";
-import { esFiltroEstado } from "@/lib/ventasAlquileresOperaciones";
-import { esFechaValida } from "@/lib/ventasAlquileres";
 import { hoyEnSim } from "@/lib/agenda";
 
 // Ventas y alquileres · eventos de alquiler (B2). Solo admin.
@@ -16,25 +14,9 @@ const invalida = () => json({ error: mensajeError("datos_invalidos:datos"), codi
 export async function GET(req: Request) {
   const a = await soloAdmin();
   if (!a.ok) return a.response;
-  const u = new URL(req.url).searchParams;
-  const f: FiltroOperaciones = { tipo: "alquiler" };
-  const estado = u.get("estado");
-  if (estado) {
-    if (!esFiltroEstado(estado)) return invalida();
-    f.estado = estado;
-  }
-  for (const k of ["desde", "hasta"] as const) {
-    const v = u.get(k);
-    if (v) {
-      if (!esFechaValida(v)) return invalida();
-      f[k] = v;
-    }
-  }
-  if (f.desde && f.hasta && f.desde > f.hasta) return invalida();
-  const q = (u.get("q") ?? "").trim();
-  if (q.length > 100) return invalida();
-  if (q) f.q = q;
-  const r = await leer("va alquileres GET", () => listarOperaciones(f));
+  const f = filtroOperaciones(req, "alquiler");
+  if (!f.ok) return f.response;
+  const r = await leer("va alquileres GET", () => listarOperaciones(f.filtro));
   if (!r.ok) return r.response;
   return json({ alquileres: r.valor, hoy: hoyEnSim() });
 }

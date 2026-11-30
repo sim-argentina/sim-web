@@ -3,7 +3,8 @@
 // Editor de un presupuesto (nuevo o existente). El cálculo en vivo usa lib/ventasAlquileres.ts,
 // la misma definición que guarda la base (prueba de contrato). Las líneas del catálogo se COPIAN
 // al agregarlas: lo que cambie después en el catálogo no toca este presupuesto.
-// Editable en borrador y enviado; vendido y descartado, solo lectura. Registrar la venta: B3.
+// Editable en borrador y enviado; vendido y descartado, solo lectura. Registrar la venta (B3), en
+// borrador y enviado, abre RegistrarVenta; vendido, enlaza a su venta (y a las anuladas, si hubo).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -16,11 +17,12 @@ import {
   leerCantidad, leerImporte, leerPorcentaje, type CalculoPresupuesto, type EntradaPresupuesto,
 } from "@/lib/ventasAlquileres";
 import {
-  MARGEN_INICIAL_TEXTO, TEXTO_ACCION, accionesPermitidas, diaDeInstante, margenEditable, mensajeError, pesos, textoEditable, textoEstado, tonoEstado,
+  MARGEN_INICIAL_TEXTO, TEXTO_ACCION, accionesPermitidas, diaDeInstante, fechaDia, margenEditable, mensajeError, pesos, puedeVender, textoEditable, textoEstado, tonoEstado,
   type AccionEstado, type CatalogoDto, type PresupuestoDto,
 } from "@/lib/ventasAlquileresB1";
 import { enviar, nuevaClave, pedir } from "./api";
 import { CampoImporte, CampoTexto, Cifra, INPUT, NotaImportes, Seccion } from "./ui";
+import { RegistrarVenta } from "./RegistrarVenta";
 
 // ── Formulario (texto tal como se escribe) ─────────────────────────────────
 type Linea = { key: string; categoria: string | null; opcionId: string | null; descripcion: string; cantidad: string; costo: string };
@@ -120,11 +122,15 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
   const [mostrarErrores, setMostrarErrores] = useState(false);
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
   const [confirmar, setConfirmar] = useState<"descartar" | "recargar" | null>(null);
+  const [vender, setVender] = useState(false);
+  // Sus ventas (la vigente y las anuladas): vienen solo en la lectura (GET); las respuestas de guardar no las traen.
+  const [ventas, setVentas] = useState<NonNullable<PresupuestoDto["ventas"]>>([]);
   const claveAlta = useRef<string>(nuevaClave());
   const claveDuplicar = useRef<string>(nuevaClave());
 
   const aplicar = useCallback((p: PresupuestoDto) => {
     const f = formDe(p);
+    if (p.ventas) setVentas(p.ventas);
     setDto(p);
     setForm(f);
     setBase(huella(f));
@@ -273,7 +279,8 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
 
       {!editable && dto ? (
         <Aviso tipo="info" titulo={`Presupuesto ${textoEstado(dto.estado).toLowerCase()}: solo lectura`}>
-          {dto.estado === "descartado" ? "Podés reabrirlo para seguir editándolo, o duplicarlo." : "Podés duplicarlo para armar uno nuevo con los mismos conceptos."}
+          {dto.estado === "descartado" ? "Podés reabrirlo para seguir editándolo, o duplicarlo."
+            : "Su venta guardó una copia de los costos estimados, el precio objetivo y el precio final. Podés duplicarlo para armar uno nuevo con los mismos conceptos."}
         </Aviso>
       ) : null}
       {mensaje ? (
@@ -435,8 +442,26 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
                 {TEXTO_ACCION[a]}
               </Boton>
             ))}
-            {editable ? <Boton disabled title="Próximamente">Registrar venta · próximamente</Boton> : null}
+            {puedeVender(dto.estado) ? (
+              <Boton variante="primario" onClick={() => { setMensaje(null); setVender(true); }}
+                disabled={(sucio && editable) || !!ocupado || dto.costoTotal <= 0} title={dto.costoTotal <= 0 ? "Cargá al menos un costo" : undefined}>
+                Registrar venta
+              </Boton>
+            ) : null}
           </div>
+          {puedeVender(dto.estado) && dto.costoTotal <= 0 ? <p className="mt-3 text-xs text-white/50">Para registrar la venta hace falta cargar al menos un costo.</p> : null}
+          {ventas.length ? (
+            <ul className="mt-3 space-y-1 text-sm">
+              {ventas.map((v) => (
+                <li key={v.id}>
+                  <Link href={`/admin/ventas-alquileres/ventas/${v.id}`} className="font-semibold underline hover:text-white">
+                    {v.anulada ? "Venta anulada" : "Ver la venta"}
+                  </Link>
+                  <span className="text-white/55"> · {fechaDia(v.fecha)} · {pesos(v.importeAcordado)}{v.anulada ? " · conserva las referencias de cuando se vendió" : ""}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {dto.estado === "enviado" && dto.enviadoEn ? <p className="mt-3 text-xs text-white/50">Enviado el {diaDeInstante(dto.enviadoEn)}.</p> : null}
         </Seccion>
       ) : null}
@@ -457,6 +482,11 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
       ) : null}
 
       {catalogoAbierto ? <SelectorCatalogo onCerrar={() => setCatalogoAbierto(false)} onElegir={agregarDelCatalogo} /> : null}
+      {vender && dto ? (
+        <RegistrarVenta presupuesto={dto} onCerrar={() => setVender(false)}
+          onVendida={(venta) => router.push(`/admin/ventas-alquileres/ventas/${venta.id}`)}
+          onRecargar={() => { setVender(false); recargar(); }} />
+      ) : null}
 
       {confirmar === "descartar" ? (
         <Dialogo titulo="¿Descartar el presupuesto?" onCerrar={() => setConfirmar(null)} acciones={(

@@ -343,7 +343,11 @@ function main() {
     assert.deepEqual([C.resultadoFinal, C.resultadoProvisional], [P(280_000), P(800_000)]);
     assert.equal(C.margenFinalDecimas, 97, "margen real solo de las finalizadas");
     assert.deepEqual(C.esperado.finalizadas, { operaciones: 1, ganancia: P(350_000), resultado: P(280_000), diferencia: -P(70_000) });
-    assert.deepEqual(C.objetivo, { operaciones: 2, ganancia: P(750_000) });
+    // Contra el objetivo, sobre conjuntos equivalentes: el precio, sobre las 2 ventas; el resultado, solo sobre la finalizada.
+    assert.deepEqual(C.objetivo, {
+      operaciones: 2, ganancia: P(750_000), precio: P(5_000_000), acordado: P(4_900_000), diferenciaPrecio: -P(100_000),
+      finalizadas: { operaciones: 1, ganancia: P(450_000), resultado: P(280_000), diferencia: -P(170_000) },
+    });
     assert.equal(C.pendienteEnFinalizadas, 0);
 
     // D. Alquileres de diciembre: Expo (finalizado, con estimación) y Cumpleaños (en curso, sin).
@@ -358,7 +362,8 @@ function main() {
     assert.deepEqual([D.esperado.operaciones, D.esperado.ganancia, D.esperado.costosEstimados], [1, P(850_000), P(350_000)]);
     assert.deepEqual(D.esperado.finalizadas, { operaciones: 1, ganancia: P(850_000), resultado: P(815_000), diferencia: -P(35_000) });
     assert.deepEqual([D.resultadoFinal, D.resultadoProvisional], [P(815_000), P(340_000)]);
-    assert.deepEqual(D.objetivo, { operaciones: 0, ganancia: 0 });
+    assert.deepEqual(D.objetivo, { operaciones: 0, ganancia: 0, precio: 0, acordado: 0, diferenciaPrecio: 0,
+      finalizadas: { operaciones: 0, ganancia: 0, resultado: 0, diferencia: 0 } }, "los alquileres no tienen precio objetivo");
 
     // Finalizado con saldo: el pendiente de las finalizadas se informa aparte.
     const conSaldo = V.resumir([op("2026-12-13", { importeAcordado: P(1_200_000), costoEstimado: null, precioObjetivo: null, estado: "finalizada",

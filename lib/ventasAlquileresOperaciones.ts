@@ -25,7 +25,9 @@ type OperacionBase = {
   importeAcordado: Centavos;
   /** null = sin estimación (en alquileres es opcional); 0 = se estimó en $ 0. */
   costoEstimado: Centavos | null;
-  presupuestoId: string | null; precioObjetivo: Centavos | null;
+  presupuestoId: string | null;
+  /** Venta: copias del presupuesto AL VENDER (no cambian aunque después cambie el catálogo o, anulada la venta, el presupuesto). */
+  precioObjetivo: Centavos | null; precioFinal: Centavos | null; margenObjetivoBp: number | null;
   lugar: string | null; simuladores: number | null;
   estado: EstadoOperacion; finalizadaEn: string | null; anuladaEn: string | null; anuladaMotivo: string | null;
   version: number; creadoEn: string; actualizadoEn: string;
@@ -34,6 +36,21 @@ type OperacionBase = {
 };
 export type OperacionDto = OperacionBase & { notas: string | null; movimientos: MovimientoDto[]; ajustes: AjusteDto[] };
 export type OperacionFilaDto = OperacionBase & { movimientosVigentes: number };
+
+/** Una venta de un presupuesto (la vigente y las anuladas), para enlazar desde el editor. */
+export type VentaRefDto = { id: string; fecha: string; importeAcordado: Centavos; anulada: boolean };
+
+/** Cobro o costo que se carga junto con la venta (todo en la misma transacción). */
+export type MovimientoInicial = { fecha: string; concepto: string; importe: Centavos };
+
+/**
+ * Lo que va a quedar al registrar la venta, antes de guardarla: las cifras de una venta en curso
+ * sin movimientos (ganancia esperada contra los costos estimados y diferencia respecto del precio
+ * objetivo), con la misma definición que la ficha.
+ */
+export function previaVenta(p: { costoTotal: Centavos; precioObjetivo: Centavos }, acordado: Centavos): CifrasOperacion {
+  return cifrasOperacion({ importeAcordado: acordado, costoEstimado: p.costoTotal, precioObjetivo: p.precioObjetivo, estado: "en_curso", movimientos: [] });
+}
 
 /** Cifras de una operación a partir de sus movimientos (los anulados no suman). */
 export function cifrasDe(op: { importeAcordado: Centavos; costoEstimado: Centavos | null; precioObjetivo: Centavos | null; estado: EstadoOperacion },

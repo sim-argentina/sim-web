@@ -5,8 +5,8 @@ Lo finaliza cuando terminó, aunque quede saldo por cobrar, y compara el resulta
 si cargó una estimación. Las piezas de operación (cifras, cobros y costos, estado y resumen) quedaron
 compartidas para las ventas de B3.
 
-**Estado (30/11/2026):** implementado y verificado en local (base `sim-web-pruebas` y Next local).
-**Sin commit** (para revisión), sin push, sin migrar y sin publicar. B3 no empezó. Diseño y
+**Estado (30/11/2026):** implementado y verificado en local; commit local `3c74414`, sin push, sin
+migrar y sin publicar. B3 (ventas) reutiliza sus piezas: [b3-ventas.md](b3-ventas.md). Diseño y
 fórmulas: [diseno.md](diseno.md); B1: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md).
 
 ## Qué hace
@@ -128,7 +128,7 @@ Las cifras se calculan en el servidor con `cifrasOperacion`, la misma definició
 | `lib/ventasAlquileresB1.ts` | `mensajeError` con los códigos de operaciones y movimientos. |
 | `app/api/admin/ventas-alquileres/{alquileres,operaciones,movimientos}/**` | Las 5 rutas nuevas. |
 | `app/admin/(panel)/ventas-alquileres/alquileres/**` | Listado, nuevo y ficha. |
-| `components/ventas-alquileres/` | `ListaAlquileres` y `FichaAlquiler` (alquiler); compartidos con B3: `CifrasOperacion` (con `AjustesImporte`), `MovimientosOperacion`, `EstadoOperacion`, `ResumenOperaciones`. `Nav`: «Alquileres» habilitado. |
+| `components/ventas-alquileres/` | `ListaAlquileres` (en B3 pasó a `ListaOperaciones`, la misma para eventos y ventas) y `FichaAlquiler` (alquiler); compartidos con B3: `CifrasOperacion` (con `AjustesImporte`), `MovimientosOperacion`, `EstadoOperacion`, `ResumenOperaciones`. `Nav`: «Alquileres» habilitado. |
 | `db/ventas-alquileres.sql`, `db/ventas-alquileres.verificacion.sql` | La corrección y el control 25. |
 
 ## Validaciones (29–30/11/2026)

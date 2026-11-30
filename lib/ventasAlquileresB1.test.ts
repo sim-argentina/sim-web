@@ -135,14 +135,15 @@ async function main() {
     assert.match(layout, /if \(\(await getCurrentAdminRole\(\)\) !== "admin"\) redirect\("\/admin\/calendario"\)/, "layout: solo admin en el servidor");
     const paginas = walk("app/admin/(panel)/ventas-alquileres");
     assert.ok(!paginas.some((p) => /\/(loading|template)\.tsx$/.test(p)), "sin loading.tsx ni template.tsx en el segmento");
-    assert.ok(!paginas.some((p) => /\/ventas\//.test(p)), "ventas todavía no tiene páginas (B3); alquileres llegó en B2");
+    for (const s of ["ventas", "presupuestos", "catalogo", "alquileres"]) assert.ok(paginas.some((p) => p.includes(`/${s}/page.tsx`)), `página de ${s}`);
     assert.match(leer("middleware.ts"), /"\/admin\/ventas-alquileres"/, "en la lista solo-admin del middleware");
 
     const rutas = walk("app/api/admin/ventas-alquileres").filter((p) => p.endsWith("/route.ts"));
     assert.deepEqual(rutas.map((p) => p.replace("app/api/admin/ventas-alquileres/", "")).sort(),
       ["alquileres/route.ts", "catalogo/route.ts", "movimientos/[id]/route.ts", "operaciones/[id]/estado/route.ts", "operaciones/[id]/movimientos/route.ts",
-        "operaciones/[id]/route.ts", "presupuestos/[id]/estado/route.ts", "presupuestos/[id]/route.ts", "presupuestos/route.ts"],
-      "rutas de B1 y B2 (ninguna de venta todavía: B3)");
+        "operaciones/[id]/route.ts", "presupuestos/[id]/estado/route.ts", "presupuestos/[id]/route.ts", "presupuestos/[id]/venta/route.ts", "presupuestos/route.ts",
+        "ventas/route.ts"],
+      "rutas de B1, B2 y B3");
     for (const p of rutas) {
       const src = leer(p);
       const metodos = [...src.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]);
@@ -176,8 +177,11 @@ async function main() {
     assert.equal(V.ROTULOS.precioObjetivo, "Precio objetivo");
     assert.equal(V.ROTULOS.gananciaObjetivo, "Ganancia al margen objetivo");
     assert.equal(V.ROTULOS.diferenciaObjetivo, "Diferencia respecto del precio objetivo");
-    assert.match(editor, /Registrar venta · próximamente/, "la venta queda reservada para B3");
-    assert.ok(!/va_venta_registrar|\/venta\b/.test(editor), "el editor no registra ventas");
+    assert.ok(!/próximamente/.test(editor), "B3: registrar la venta ya está");
+    assert.match(editor, /\{puedeVender\(dto\.estado\) \? \(/, "el editor ofrece vender en los estados previstos");
+    assert.deepEqual((["borrador", "enviado", "vendido", "descartado"] as const).map(B.puedeVender), [true, true, false, false]);
+    assert.match(leer("db/ventas-alquileres.sql"), /if pr\.estado not in \('borrador', 'enviado'\) then\s+raise exception 'presupuesto_no_vendible'/, "las mismas que acepta la base");
+    assert.ok(!/va_venta_registrar/.test(editor), "el editor no llama a la base: usa la ruta");
   }
   console.log("OK — (5) cableado: guardas en layout y APIs, mutaciones con origen y límite, menú solo admin, nombres y nota.");
 
@@ -191,7 +195,7 @@ async function main() {
     const rpcs = [...walk("app/api/admin/ventas-alquileres"), "lib/ventasAlquileresServer.ts"].flatMap((p) => [...leer(p).matchAll(/rpc(?:<[^(]*>)?\("([a-z_]+)"/g)].map((m) => m[1]));
     // Con el genérico (rpc<Record<…>>("…")) también: son casi todas las llamadas.
     assert.deepEqual([...new Set(rpcs)].sort(), ["va_alquiler_crear", "va_catalogo_gestionar", "va_movimiento_anular", "va_movimiento_corregir",
-      "va_movimiento_registrar", "va_operacion_gestionar", "va_presupuesto_estado", "va_presupuesto_guardar"], "las RPC que usan las rutas (va_venta_registrar llega en B3)");
+      "va_movimiento_registrar", "va_operacion_gestionar", "va_presupuesto_estado", "va_presupuesto_guardar", "va_venta_registrar"], "las RPC que usan las rutas: las 9");
     assert.ok(rpcs.length && rpcs.every((n) => n.startsWith("va_")), `solo RPC va_* (${[...new Set(rpcs)].join(", ")})`);
     assert.ok(![...walk("components/ventas-alquileres"), ...walk("app/api/admin/ventas-alquileres")].some((p) => /finanzas|crm/i.test(leer(p).split("\n").filter((l) => /^\s*import /.test(l)).join("\n"))),
       "ni pantallas ni rutas importan Finanzas o el CRM");

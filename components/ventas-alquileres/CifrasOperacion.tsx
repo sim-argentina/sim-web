@@ -6,9 +6,13 @@
 // registrados hasta el momento. En curso se muestran la ganancia esperada y el resultado por
 // separado; «Contra lo esperado» (la comparación) queda para las finalizadas con estimación
 // (vistaEsperado). Sin costo estimado no hay comparación; $ 0 es una estimación.
+// Venta (B3): además, las referencias del presupuesto AL VENDER (precio objetivo y su margen,
+// ganancia al margen objetivo, precio final del presupuesto) y la «Diferencia respecto del precio
+// objetivo» (acordado − precio objetivo), que se conoce al vender; contra el margen objetivo, al
+// finalizar. Todo sale de las copias guardadas en la venta, no del presupuesto actual.
 
 import { ROTULOS, formatoMargen, formatoPesos, formatoPuntos, type TipoOperacion } from "@/lib/ventasAlquileres";
-import { diaDeInstante, pesos } from "@/lib/ventasAlquileresB1";
+import { diaDeInstante, margenEditable, pesos } from "@/lib/ventasAlquileresB1";
 import { vistaEsperado, type AjusteDto, type OperacionDto } from "@/lib/ventasAlquileresOperaciones";
 import { Cifra, Seccion } from "./ui";
 
@@ -68,6 +72,7 @@ export function CifrasOperacion({ op }: { op: OperacionDto }) {
           </p>
         ) : null}
       </div>
+      {op.tipo === "venta" && c.objetivo ? <ReferenciasVenta op={op} /> : null}
     </Seccion>
   );
 }
@@ -89,5 +94,31 @@ export function AjustesImporte({ ajustes }: { ajustes: ReadonlyArray<AjusteDto> 
         ))}
       </ul>
     </Seccion>
+  );
+}
+
+/** Venta: las referencias del presupuesto guardadas al vender, y contra el margen objetivo al finalizar. */
+function ReferenciasVenta({ op }: { op: OperacionDto }) {
+  const c = op.cifras;
+  const o = c.objetivo!;
+  return (
+    <div className="mt-3 rounded-2xl border border-white/10 bg-black/30 p-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-white/50">Contra el presupuesto (copiado al vender)</p>
+      <dl className="mt-1 divide-y divide-white/5">
+        <Cifra etiqueta={ROTULOS.precioObjetivo} valor={pesos(o.precio)}
+          ayuda={op.margenObjetivoBp !== null ? `Con el margen objetivo del ${margenEditable(op.margenObjetivoBp)} % sobre los costos estimados.` : undefined} />
+        <Cifra etiqueta={ROTULOS.gananciaObjetivo} valor={pesos(o.ganancia)} ayuda={`Precio objetivo − costos estimados · margen ${formatoMargen(o.margenDecimas)}`} />
+        <Cifra etiqueta={`${ROTULOS.precioFinal} del presupuesto`} valor={op.precioFinal === null ? "—" : pesos(op.precioFinal)}
+          ayuda={op.precioFinal === null ? "El presupuesto no tenía precio final: proponía el precio objetivo." : undefined} />
+        <Cifra etiqueta={ROTULOS.importeAcordado} valor={pesos(c.acordado)} />
+        <Cifra etiqueta={ROTULOS.diferenciaObjetivo} valor={conSigno(o.diferenciaPrecio)} tono={tonoSigno(o.diferenciaPrecio)}
+          ayuda="Importe acordado − precio objetivo. Puede venir de una negociación, pero también de un redondeo o de un ajuste anterior al envío." />
+        {c.provisional ? null : (
+          <Cifra etiqueta="Contra el margen objetivo" valor={conSigno(o.diferencia)} tono={tonoSigno(o.diferencia)}
+            ayuda={`Resultado final − ganancia al margen objetivo · ${formatoPuntos(o.diferenciaMargenDecimas)}`} />
+        )}
+      </dl>
+      {c.provisional ? <p className="mt-2 text-xs text-white/55">El resultado se compara con el margen objetivo al finalizar.</p> : null}
+    </div>
   );
 }

@@ -4,9 +4,9 @@ Módulo privado del admin para presupuestar la venta de simuladores, registrar v
 alquiler, y comparar lo esperado con lo real. Carga manual, solo administrador, independiente de
 Finanzas y de los demás circuitos comerciales.
 
-**Estado (30/11/2026):** B0 y B1 implementados y commiteados en local. B2 (eventos de alquiler)
-implementado y verificado en local, **sin commit**. Sin migrar ni publicar; B3 y B4 pendientes (ver
-[Bloques](#bloques)).
+**Estado (30/11/2026):** B0, B1 y B2 implementados y commiteados en local. B3 (ventas de
+simuladores) implementado y verificado en local, **sin commit**. Sin migrar ni publicar; B4
+pendiente (ver [Bloques](#bloques)).
 
 ## Decisiones aprobadas
 
@@ -41,6 +41,17 @@ Diseño aprobado por el owner el 29/11/2026, con estas precisiones:
    `va_movimiento_corregir`, anula el original con su motivo y carga el reemplazo en la misma
    transacción. Si el reemplazo no es válido o falla, el original queda vigente. Sigue las reglas
    de anular: los cobros se corrigen también con la operación finalizada; los costos, solo en curso.
+7. **En curso no se compara** (precisión del 30/11/2026, antes del commit de B2). En una operación
+   en curso se muestran la ganancia esperada y el resultado provisional por separado, aclarando que
+   el resultado depende de los costos registrados hasta el momento. «Contra lo esperado» (y, en
+   ventas, «contra el margen objetivo») queda para las finalizadas con estimación. En los resúmenes,
+   esperado y real se comparan sobre el mismo conjunto: las finalizadas con estimación. La regla es
+   una sola (`vistaEsperado` en `lib/ventasAlquileresOperaciones.ts`).
+8. **La venta copia su presupuesto** (B3). Además de los costos estimados y el precio objetivo,
+   copia el **precio final** y el **margen objetivo**. Así, si la venta se anula y el presupuesto
+   vuelve a editarse, la venta anulada conserva sus referencias; la nueva venta copia el presupuesto
+   de ese momento. La «Diferencia respecto del precio objetivo» (acordado − precio objetivo) se
+   conoce al vender y se muestra siempre; en los resúmenes se suma sobre todas las ventas listadas.
 
 ## Fórmulas
 
@@ -86,8 +97,8 @@ Avisos, que no bloquean:
 | Diferencia respecto del precio objetivo | acordado − precio objetivo |
 
 La diferencia respecto del precio objetivo puede venir de una negociación, pero también de un
-redondeo o un ajuste hecho antes de enviar el presupuesto. El precio final guardado en el
-presupuesto (congelado al vender) y el importe acordado de la venta se conservan por separado.
+redondeo o un ajuste hecho antes de enviar el presupuesto. El precio final del presupuesto (copiado
+en la venta al vender) y el importe acordado de la venta se conservan por separado.
 
 **Rangos.**
 - Cada importe va de $ 0 a $ 9.999.999.999,99 (`numeric(12,2)`). También el costo total, el
@@ -144,7 +155,7 @@ acordado $ 2.900.000, costos estimados $ 2.550.000.
 | `va_opciones` | Opción con su costo y `costo_actualizado_en`. Nada se borra: se desactiva. |
 | `va_presupuestos` | Referencia, cliente, fecha, estado, margen objetivo, costo y cobro de traslado e instalación (cobro vacío = incluido), precio final, notas, `duplicado_de`. Más la **foto** que escribe la RPC: `costo_total`, `precio_objetivo` y `precio_total`. |
 | `va_presupuesto_items` | **Copia** de cada línea: categoría, descripción, cantidad y costo unitario. `opcion_id` es solo una referencia; el catálogo nunca la cambia. |
-| `va_operaciones` | Venta (desde un presupuesto: copia `costo_estimado` y `precio_objetivo`) o alquiler (lugar, simuladores, costo estimado opcional). Guarda importe acordado, estado (`en_curso`/`finalizada`), anulación con motivo y `version`. |
+| `va_operaciones` | Venta (desde un presupuesto: copia `costo_estimado`, `precio_objetivo`, `precio_final` y `margen_objetivo`, que no se editan) o alquiler (lugar, simuladores, costo estimado opcional). Guarda importe acordado, estado (`en_curso`/`finalizada`), anulación con motivo y `version`. Una sola venta vigente por presupuesto (índice único parcial). |
 | `va_movimientos` | Ingresos y costos: fecha (hasta hoy en Argentina), concepto libre e importe > 0. No se editan: se anulan con motivo, o se **corrigen** (B2): la corrección anula el original y carga el reemplazo, que lo señala con `reemplaza_id` (único: un reemplazo por movimiento). |
 | `va_importe_ajustes` | Cada cambio del importe acordado: anterior, nuevo y motivo (obligatorio si baja). |
 
@@ -187,7 +198,7 @@ reintento devuelve lo mismo con `repetida: true`. Las ediciones llevan `p_versio
 | `va_catalogo_gestionar(accion, id, version, datos)` | crear, editar, desactivar y reactivar categorías y opciones |
 | `va_presupuesto_guardar(clave, id, version, datos)` | alta (`id` nulo) o guardado completo con sus líneas; recalcula la foto |
 | `va_presupuesto_estado(id, version, accion, clave)` | enviar, volver_borrador, descartar, reabrir, duplicar (con `clave`) |
-| `va_venta_registrar(clave, presupuesto, version, datos)` | registra la venta en una operación: fecha, acordado, ingresos[], costos[], notas, finalizar |
+| `va_venta_registrar(clave, presupuesto, version, datos)` | registra la venta en una transacción: fecha, acordado, ingresos[], costos[], notas, finalizar (el panel no lo usa). Bloquea el presupuesto: dos conversiones se ordenan y la segunda recibe `presupuesto_no_vendible`. Copia las referencias y deja el presupuesto en vendido. |
 | `va_alquiler_crear(clave, datos)` | alta del evento |
 | `va_operacion_gestionar(id, version, accion, datos)` | editar (con `motivo_ajuste` si baja el importe), finalizar, reabrir, anular (con `motivo`) |
 | `va_movimiento_registrar(clave, operacion, datos)` | un ingreso o un costo |
@@ -215,8 +226,10 @@ Códigos de error, para mapear en B1:
   fecha de movimiento: eso es Finanzas.
 - **Resultado:** final (finalizadas) y provisional (en curso), siempre separados.
 - **Margen real:** solo de las finalizadas, ponderado (Σ resultado / Σ acordado).
-- **Ganancia esperada:** suma de las operaciones con estimación. La comparación con lo real se hace
-  solo sobre las finalizadas con estimación.
+- **Contra lo esperado:** ganancia esperada y resultado final sobre el mismo conjunto, las
+  finalizadas con estimación. Las en curso no se comparan.
+- **Ventas, contra el presupuesto:** la diferencia respecto del precio objetivo, sobre todas las
+  ventas listadas (se conoce al vender); contra el margen objetivo, solo sobre las finalizadas.
 - **Pendiente:** se informa también el que corresponde a operaciones finalizadas.
 - **Períodos:** Este mes, Mes anterior, Este año (inicial), Año anterior y personalizado. Son meses y
   años completos según `hoyEnSim`.
@@ -260,7 +273,7 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 | `lib/ventasAlquileres.test.ts` (puro) | lectura de importes y porcentajes; precio objetivo mínimo exacto en 20.000 casos al azar y en los bordes; tabla A; avisos; errores; rango completo sin desbordar; operaciones y resúmenes B, C y D; formatos; aislamiento estático |
 | `db/ventas-alquileres.verificacion.sql` (solo lectura) | RLS sin policies; privilegios de tablas y funciones por rol y para PUBLIC; `SECURITY DEFINER` solo en las 9 RPC; `search_path` vacío en las 30 funciones; independencia; los ejemplos; la integridad de lo guardado; cada corrección reemplaza a un anulado de la misma operación y tipo |
 | `lib/ventasAlquileres.integration.ts` (base local) | contrato SQL↔TS (401 cálculos y 222 errores); permisos por PostgREST con anon y service_role, y por rol de base con authenticated y PUBLIC; recorridos de venta y alquiler; finalizar con saldo y cobrar después; ajustes; anulaciones; duplicar; reintentos; carrera real de cobros; fecha argentina con la zona corrida; 11 escrituras directas frenadas; independencia |
-| B1 y B2 | Ver sus guías: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) y [b2-alquileres.md](b2-alquileres.md) (pruebas puras e integración por las rutas reales). |
+| B1, B2 y B3 | Ver sus guías: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md), [b2-alquileres.md](b2-alquileres.md) y [b3-ventas.md](b3-ventas.md) (pruebas puras e integración por las rutas reales). |
 
 ## Bloques
 
@@ -268,8 +281,8 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 |---|---|---|
 | B0 | Base, cálculo y esta documentación | Implementado y verificado en local; commit local `477fda1`; sin migrar |
 | B1 | Acceso (menú, `ADMIN_ONLY` del middleware, layout, APIs con `requireAdmin`), catálogo, presupuestos (editor, estados, duplicar). Guía: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) | Commit local `63b7cc5`; sin push ni migrar |
-| B2 | Eventos de alquiler: ficha, ingresos y costos (con corrección), finalizar, reabrir y anular, resumen y listado. Componentes compartidos para B3. Guía: [b2-alquileres.md](b2-alquileres.md) | Implementado y verificado en local; **sin commit**, sin migrar |
-| B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado | Pendiente |
+| B2 | Eventos de alquiler: ficha, ingresos y costos (con corrección), finalizar, reabrir y anular, resumen y listado. Componentes compartidos para B3. Guía: [b2-alquileres.md](b2-alquileres.md) | Commit local `3c74414`; sin push ni migrar |
+| B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado. Guía: [b3-ventas.md](b3-ventas.md) | Implementado y verificado en local; **sin commit**, sin migrar |
 | B4 | QA en celular y escritorio, guía de uso y publicación | Pendiente |
 
 ## Limitaciones conocidas

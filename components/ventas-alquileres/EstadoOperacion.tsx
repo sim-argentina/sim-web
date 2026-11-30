@@ -65,7 +65,9 @@ export function EstadoOperacion({ op, permisos, sucio, onCambio, onRecargar }: {
           ? `Finalizad${p.o}. Queda un saldo pendiente de ${pesos(r.data.operacion.cifras.pendiente)}: los cobros se registran sin reabrir.`
           : `Finalizad${p.o}. El resultado ya es final.`,
         reabrir: `Reabiert${p.o}: se pueden cambiar los datos y los costos. El resultado vuelve a ser provisional.`,
-        anular: `Anulad${p.o}. Ya no suma en los resúmenes.`,
+        anular: op.tipo === "venta"
+          ? "Venta anulada. Ya no suma en los resúmenes; su presupuesto volvió a quedar disponible para venderse."
+          : `Anulad${p.o}. Ya no suma en los resúmenes.`,
       };
       setMensaje({ tipo: "exito", texto: textos[accion] });
       return;
@@ -126,7 +128,10 @@ export function EstadoOperacion({ op, permisos, sucio, onCambio, onRecargar }: {
             <p>Vuelve a «en curso»: se pueden cambiar los datos y los costos, y el resultado vuelve a ser provisional hasta finalizar de nuevo.</p>
           ) : (
             <div className="space-y-3">
-              <p>Deja de sumar en los resúmenes y ya no admite cambios. No se puede deshacer.</p>
+              <p>Deja de sumar en los resúmenes y ya no admite cambios. No se puede deshacer; sus registros quedan a la vista.</p>
+              {op.tipo === "venta" ? (
+                <p>Su presupuesto vuelve a «enviado» (o a «borrador» si nunca se envió) y se puede volver a vender. Esta venta conserva las referencias que copió al vender.</p>
+              ) : null}
               <CampoTexto etiqueta="Motivo" obligatorio valor={motivo} onCambio={(v) => { setMotivo(v); setErrorMotivo(null); }} max={300} error={errorMotivo}
                 placeholder="Ej.: el cliente canceló" />
             </div>

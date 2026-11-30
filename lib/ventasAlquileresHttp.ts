@@ -9,7 +9,9 @@ import { isAllowedOrigin, forbiddenOrigin } from "@/lib/originCheck";
 import { rateLimit, clientIp, tooManyResponse } from "@/lib/rateLimit";
 import { failResponse } from "@/lib/apiError";
 import { UUID_RE, mensajeError } from "@/lib/ventasAlquileresB1";
-import { leerOperacion, type R } from "@/lib/ventasAlquileresServer";
+import { leerOperacion, type FiltroOperaciones, type R } from "@/lib/ventasAlquileresServer";
+import { esFiltroEstado } from "@/lib/ventasAlquileresOperaciones";
+import { esFechaValida, type TipoOperacion } from "@/lib/ventasAlquileres";
 
 export const SIN_CACHE = { "Cache-Control": "no-store, max-age=0" } as const;
 type Fallo = { ok: false; response: NextResponse };
@@ -75,4 +77,31 @@ export async function responderOperacion(r: R<Record<string, unknown>>, contexto
   if (!op.ok) return op.response;
   if (!op.valor) return noEncontrado(mensajeError("operacion_no_encontrada"));
   return json({ operacion: op.valor, repetida: r.valor.repetida === true }, status);
+}
+
+/**
+ * Filtros del listado de operaciones (eventos en B2, ventas en B3): ?estado=en_curso|finalizada|anulada,
+ * ?desde=&hasta= (fecha de la operación) y ?q= (hasta 100 caracteres). Si algo no es válido, 400.
+ */
+export function filtroOperaciones(req: Request, tipo: TipoOperacion): { ok: true; filtro: FiltroOperaciones } | Fallo {
+  const invalida = { ok: false as const, response: json({ error: mensajeError("datos_invalidos:datos"), codigo: "datos_invalidos:datos" }, 400) };
+  const u = new URL(req.url).searchParams;
+  const f: FiltroOperaciones = { tipo };
+  const estado = u.get("estado");
+  if (estado) {
+    if (!esFiltroEstado(estado)) return invalida;
+    f.estado = estado;
+  }
+  for (const k of ["desde", "hasta"] as const) {
+    const v = u.get(k);
+    if (v) {
+      if (!esFechaValida(v)) return invalida;
+      f[k] = v;
+    }
+  }
+  if (f.desde && f.hasta && f.desde > f.hasta) return invalida;
+  const q = (u.get("q") ?? "").trim();
+  if (q.length > 100) return invalida;
+  if (q) f.q = q;
+  return { ok: true, filtro: f };
 }

@@ -127,7 +127,7 @@ async function main() {
     const fila = (fecha: string, o: { acordado: number; estimado: number | null; estado: "en_curso" | "finalizada"; anulada?: boolean; movs: ReturnType<typeof mov>[] }) => {
       const base = { importeAcordado: P(o.acordado), costoEstimado: o.estimado === null ? null : P(o.estimado), precioObjetivo: null, estado: o.estado };
       return {
-        id: `op${++k}`, tipo: "alquiler" as const, nombre: `Evento ${k}`, cliente: null, fecha, ...base, presupuestoId: null, lugar: null, simuladores: 2,
+        id: `op${++k}`, tipo: "alquiler" as const, nombre: `Evento ${k}`, cliente: null, fecha, ...base, presupuestoId: null, precioFinal: null, margenObjetivoBp: null, lugar: null, simuladores: 2,
         finalizadaEn: o.estado === "finalizada" ? "2026-12-31T12:00:00Z" : null, anuladaEn: o.anulada ? "2026-11-30T12:00:00Z" : null,
         anuladaMotivo: o.anulada ? "canceló" : null, version: 1, creadoEn: "2026-11-30T12:00:00Z", actualizadoEn: "2026-11-30T12:00:00Z",
         cifras: O.cifrasDe(base, o.movs), movimientosVigentes: o.movs.filter((m) => !m.anuladoEn).length,
@@ -198,7 +198,7 @@ async function main() {
     assert.match(leer("app/admin/(panel)/ventas-alquileres/alquileres/[id]/page.tsx"), /const \{ id \} = await params;/, "params es una promesa (Next 16)");
     const nav = leer("components/ventas-alquileres/Nav.tsx");
     assert.match(nav, /texto: "Alquileres", disponible: true/, "Alquileres habilitado");
-    assert.match(nav, /texto: "Ventas", disponible: false/, "Ventas sigue para B3");
+    assert.match(nav, /texto: "Ventas", disponible: true/, "Ventas llegó en B3");
     const rutas: Record<string, string[]> = {
       "app/api/admin/ventas-alquileres/alquileres/route.ts": ["va_alquiler_crear"],
       "app/api/admin/ventas-alquileres/operaciones/[id]/route.ts": ["va_operacion_gestionar"],
@@ -211,17 +211,17 @@ async function main() {
       assert.deepEqual([...src.matchAll(/rpc(?:<[^(]*>)?\("([a-z_]+)"/g)].map((m) => m[1]), fns, `${p}: RPC`);
       assert.ok(!/va_venta_registrar/.test(src), `${p}: no registra ventas (B3)`);
     }
-    assert.match(leer("app/api/admin/ventas-alquileres/alquileres/route.ts"), /tipo: "alquiler"/, "el listado es solo de alquileres");
+    assert.match(leer("app/api/admin/ventas-alquileres/alquileres/route.ts"), /filtroOperaciones\(req, "alquiler"\)/, "el listado es solo de alquileres");
     // Pantallas.
-    const pantallas = ["ListaAlquileres", "FichaAlquiler", "MovimientosOperacion", "CifrasOperacion", "EstadoOperacion", "ResumenOperaciones"]
+    const pantallas = ["ListaOperaciones", "FichaAlquiler", "MovimientosOperacion", "CifrasOperacion", "EstadoOperacion", "ResumenOperaciones"]
       .map((n) => `components/ventas-alquileres/${n}.tsx`);
     for (const p of pantallas) {
       const src = leer(p);
       assert.ok(!/ventasAlquileresServer|ventasAlquileresHttp|supabaseAdmin|next\/headers/.test(src), `${p}: no importa código de servidor`);
       assert.ok(!/sugerid|presupuestad|negociad[oa] /i.test(src.replace(/\/\/.*$/gm, "")), `${p}: nombres acordados`);
     }
-    for (const p of ["ListaAlquileres", "FichaAlquiler", "MovimientosOperacion"]) assert.match(leer(`components/ventas-alquileres/${p}.tsx`), /<NotaImportes/, `${p}: nota de importes`);
-    const lista = leer("components/ventas-alquileres/ListaAlquileres.tsx");
+    for (const p of ["ListaOperaciones", "FichaAlquiler", "MovimientosOperacion"]) assert.match(leer(`components/ventas-alquileres/${p}.tsx`), /<NotaImportes/, `${p}: nota de importes`);
+    const lista = leer("components/ventas-alquileres/ListaOperaciones.tsx");
     assert.match(lista, /El período elige los eventos por su fecha\. Lo cobrado y los costos son todo lo cargado en esos eventos, aunque los movimientos tengan otra fecha/,
       "explica qué elige el período");
     assert.match(lista, /resumenListado\(filas, rango\)/, "el resumen sale de las mismas filas");

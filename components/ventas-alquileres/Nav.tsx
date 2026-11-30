@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-// Navegación del módulo. Ventas (B3) se ve pero todavía no se puede abrir: se habilita cuando
-// esté implementada. Alquileres llegó en B2.
+// Navegación del módulo: Ventas, Presupuestos y Catálogo (venta de simuladores) y Alquileres.
+// Todas las secciones están disponibles desde B3; «disponible» queda para las que vengan.
 const SECCIONES: ReadonlyArray<{ href: string; texto: string; disponible: boolean; grupo: "venta" | "alquiler" }> = [
-  { href: "/admin/ventas-alquileres/ventas", texto: "Ventas", disponible: false, grupo: "venta" },
+  { href: "/admin/ventas-alquileres/ventas", texto: "Ventas", disponible: true, grupo: "venta" },
   { href: "/admin/ventas-alquileres/presupuestos", texto: "Presupuestos", disponible: true, grupo: "venta" },
   { href: "/admin/ventas-alquileres/catalogo", texto: "Catálogo", disponible: true, grupo: "venta" },
   { href: "/admin/ventas-alquileres/alquileres", texto: "Alquileres", disponible: true, grupo: "alquiler" },

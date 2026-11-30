@@ -455,8 +455,18 @@ export type Resumen = {
     /** La comparación con lo real, solo donde lo real es final. */
     finalizadas: { operaciones: number; ganancia: Centavos; resultado: Centavos; diferencia: Centavos };
   };
-  /** Solo ventas: la ganancia al margen objetivo de sus presupuestos. */
-  objetivo: { operaciones: number; ganancia: Centavos };
+  /** Solo ventas: contra el precio objetivo de sus presupuestos, siempre sobre conjuntos equivalentes. */
+  objetivo: {
+    operaciones: number;
+    /** Ganancia al margen objetivo de esas ventas. */
+    ganancia: Centavos;
+    /** Σ precio objetivo y Σ acordado de las MISMAS ventas: la diferencia respecto del precio objetivo. */
+    precio: Centavos;
+    acordado: Centavos;
+    diferenciaPrecio: Centavos;
+    /** Resultado contra la ganancia al margen objetivo, solo donde el resultado es final. */
+    finalizadas: { operaciones: number; ganancia: Centavos; resultado: Centavos; diferencia: Centavos };
+  };
 };
 
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -475,7 +485,7 @@ export function resumir(operaciones: readonly OperacionDeResumen[], periodo: Per
     cantidad: 0, finalizadas: 0, enCurso: 0, acordado: 0n, cobrado: 0n, pendiente: 0n, pendienteFin: 0n, costos: 0n,
     resFinal: 0n, resProv: 0n, acordadoFin: 0n,
     espOps: 0, espCostos: 0n, espGanancia: 0n, espFinOps: 0, espFinGanancia: 0n, espFinResultado: 0n,
-    objOps: 0, objGanancia: 0n,
+    objOps: 0, objGanancia: 0n, objPrecio: 0n, objAcordado: 0n, objFinOps: 0, objFinGanancia: 0n, objFinResultado: 0n,
   };
   for (const o of operaciones) {
     if (o.anulada || !esFechaValida(o.fecha) || o.fecha < periodo.desde || o.fecha > periodo.hasta) continue;
@@ -507,6 +517,13 @@ export function resumir(operaciones: readonly OperacionDeResumen[], periodo: Per
     if (c.objetivo) {
       s.objOps += 1;
       s.objGanancia += BigInt(c.objetivo.ganancia);
+      s.objPrecio += BigInt(c.objetivo.precio);
+      s.objAcordado += BigInt(c.acordado);
+      if (!c.provisional) {
+        s.objFinOps += 1;
+        s.objFinGanancia += BigInt(c.objetivo.ganancia);
+        s.objFinResultado += BigInt(c.resultado);
+      }
     }
   }
   const n = aNumero;
@@ -533,7 +550,14 @@ export function resumir(operaciones: readonly OperacionDeResumen[], periodo: Per
         diferencia: n(s.espFinResultado - s.espFinGanancia),
       },
     },
-    objetivo: { operaciones: s.objOps, ganancia: n(s.objGanancia) },
+    objetivo: {
+      operaciones: s.objOps,
+      ganancia: n(s.objGanancia),
+      precio: n(s.objPrecio),
+      acordado: n(s.objAcordado),
+      diferenciaPrecio: n(s.objAcordado - s.objPrecio),
+      finalizadas: { operaciones: s.objFinOps, ganancia: n(s.objFinGanancia), resultado: n(s.objFinResultado), diferencia: n(s.objFinResultado - s.objFinGanancia) },
+    },
   };
 }
 

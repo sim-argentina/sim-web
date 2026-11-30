@@ -238,7 +238,7 @@ async function main() {
     const vacio = ok(await http(R.lista.POST, "POST", "/api/admin/ventas-alquileres/presupuestos", {
       body: { clave: randomUUID(), datos: { referencia: `${MARCA} vacío`, fecha: hoy, margen_objetivo: "15", traslado_costo: "0", instalacion_costo: "0" } } }), 201).presupuesto;
     const sinCostos = await http(R.estado.POST, "POST", `/api/admin/ventas-alquileres/presupuestos/${vacio.id}/estado`, { id: vacio.id, body: { accion: "enviar", version: vacio.version } });
-    assert.deepEqual([sinCostos.status, sinCostos.json.error], [409, "Para enviarlo hace falta cargar al menos un costo."]);
+    assert.deepEqual([sinCostos.status, sinCostos.json.error], [409, "Para enviarlo o venderlo hace falta cargar al menos un costo."]);
 
     // Duplicar (reintento con la misma clave: la misma copia).
     const claveD = randomUUID();

@@ -10,7 +10,7 @@ import {
   mensajeError, normalizar,
   type CatalogoDto, type CategoriaDto, type EstadoPresupuesto, type ItemDto, type OpcionDto, type PresupuestoDto, type PresupuestoFilaDto,
 } from "@/lib/ventasAlquileresB1";
-import { cifrasDe, type AjusteDto, type FiltroEstado, type MovimientoDto, type OperacionDto, type OperacionFilaDto } from "@/lib/ventasAlquileresOperaciones";
+import { cifrasDe, type AjusteDto, type FiltroEstado, type MovimientoDto, type OperacionDto, type OperacionFilaDto, type VentaRefDto } from "@/lib/ventasAlquileresOperaciones";
 
 type Fila = Record<string, unknown>;
 export type ErrorConocido = { status: number; codigo: string; error: string; campo?: string };
@@ -118,14 +118,22 @@ export async function leerPresupuesto(id: string): Promise<PresupuestoDto | null
   const { data, error } = await supabaseAdmin.from("va_presupuestos")
     .select("*, items:va_presupuesto_items(id, orden, categoria, opcion_id, descripcion, cantidad, costo_unitario)").eq("id", id).maybeSingle();
   if (error) throw new Error(`presupuesto: ${error.message}`);
-  return data ? aPresupuesto(data as Fila) : null;
+  if (!data) return null;
+  // Sus ventas (la vigente y las anuladas), solo para enlazarlas desde el editor.
+  const v = await supabaseAdmin.from("va_operaciones").select("id, fecha, importe_acordado, anulada_en, creado_en")
+    .eq("presupuesto_id", id).eq("tipo", "venta").order("creado_en", { ascending: false }).order("id");
+  if (v.error) throw new Error(`ventas del presupuesto: ${v.error.message}`);
+  const ventas: VentaRefDto[] = ((v.data ?? []) as Fila[]).map((f) => ({
+    id: String(f.id), fecha: String(f.fecha), importeAcordado: req(f.importe_acordado), anulada: f.anulada_en !== null,
+  }));
+  return { ...aPresupuesto(data as Fila), ventas };
 }
 
 // ── Operaciones: eventos de alquiler (B2) y ventas (B3) ─────────────────────
 // Las cifras se calculan acá con cifrasOperacion (la misma definición que
 // va_operacion_cifras; la integración compara las dos). clave no se lee nunca.
 const COLUMNAS_OPERACION =
-  "id, tipo, nombre, cliente, fecha, importe_acordado, costo_estimado, presupuesto_id, precio_objetivo, lugar, simuladores, estado, finalizada_en, anulada_en, anulada_motivo, version, creado_en, actualizado_en";
+  "id, tipo, nombre, cliente, fecha, importe_acordado, costo_estimado, presupuesto_id, precio_objetivo, precio_final, margen_objetivo, lugar, simuladores, estado, finalizada_en, anulada_en, anulada_motivo, version, creado_en, actualizado_en";
 const COLUMNAS_MOVIMIENTO = "id, operacion_id, tipo, fecha, concepto, importe, anulado_en, anulado_motivo, reemplaza_id, creado_en";
 
 export function aMovimiento(f: Fila): MovimientoDto {
@@ -144,7 +152,8 @@ function aOperacionBase(f: Fila, movimientos: MovimientoDto[]) {
   const base = {
     id: String(f.id), tipo: f.tipo as TipoOperacion, nombre: String(f.nombre), cliente: texto(f.cliente), fecha: String(f.fecha),
     importeAcordado: req(f.importe_acordado), costoEstimado: n(f.costo_estimado), presupuestoId: texto(f.presupuesto_id),
-    precioObjetivo: n(f.precio_objetivo), lugar: texto(f.lugar), simuladores: f.simuladores === null || f.simuladores === undefined ? null : Number(f.simuladores),
+    precioObjetivo: n(f.precio_objetivo), precioFinal: n(f.precio_final),
+    margenObjetivoBp: f.margen_objetivo === null || f.margen_objetivo === undefined ? null : bp(f.margen_objetivo), lugar: texto(f.lugar), simuladores: f.simuladores === null || f.simuladores === undefined ? null : Number(f.simuladores),
     estado: f.estado as EstadoOperacion, finalizadaEn: texto(f.finalizada_en), anuladaEn: texto(f.anulada_en), anuladaMotivo: texto(f.anulada_motivo),
     version: Number(f.version), creadoEn: String(f.creado_en), actualizadoEn: String(f.actualizado_en),
   };

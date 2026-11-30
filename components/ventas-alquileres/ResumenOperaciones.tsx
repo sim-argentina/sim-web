@@ -7,7 +7,7 @@
 // en curso no se comparan: su resultado depende de los costos registrados hasta el momento.
 
 import type { ReactNode } from "react";
-import { formatoMargen, formatoPesos, type Resumen, type TipoOperacion } from "@/lib/ventasAlquileres";
+import { ROTULOS, formatoMargen, formatoPesos, type Resumen, type TipoOperacion } from "@/lib/ventasAlquileres";
 import { pesos } from "@/lib/ventasAlquileresB1";
 import { cx } from "@/app/admin/(panel)/interacciones/ui";
 
@@ -60,6 +60,29 @@ export function ResumenOperaciones({ tipo, resumen: r }: { tipo: TipoOperacion; 
         {enCursoConEstimacion > 0 ? ` (${enCursoConEstimacion} con estimación se ${enCursoConEstimacion === 1 ? "compara" : "comparan"} al finalizar)` : ""}.
         {e.operaciones < r.cantidad ? ` ${r.cantidad - e.operaciones === 1 ? `${n.un.replace(/^u/, "U")} ${n.uno} no tiene` : `${r.cantidad - e.operaciones} ${n.varios} no tienen`} estimación y no se ${r.cantidad - e.operaciones === 1 ? "compara" : "comparan"}.` : ""}
       </p>
+      {tipo === "venta" && r.cantidad > 0 ? <ContraObjetivo r={r} signo={signo} /> : null}
     </section>
+  );
+}
+
+/**
+ * Solo ventas: contra el presupuesto, con cada comparación sobre su propio conjunto equivalente.
+ * - Diferencia respecto del precio objetivo: Σ acordado − Σ precio objetivo de TODAS las ventas
+ *   listadas (se conoce al vender: puede ser negociación, redondeo o un ajuste previo al envío).
+ * - Contra el margen objetivo: resultado final − ganancia al margen objetivo, solo de las finalizadas.
+ */
+function ContraObjetivo({ r, signo }: { r: Resumen; signo: (c: number) => string }) {
+  const o = r.objetivo;
+  const tono = (c: number) => (c < 0 ? "rojo" : c > 0 ? "verde" : undefined);
+  return (
+    <dl className="grid grid-cols-1 gap-2 md:grid-cols-2">
+      <Tarjeta titulo={ROTULOS.diferenciaObjetivo} valor={signo(o.diferenciaPrecio)} tono={tono(o.diferenciaPrecio)}
+        detalle={`Acordado ${pesos(o.acordado)} − precio objetivo ${pesos(o.precio)}, en ${o.operaciones === 1 ? "la venta listada" : `las ${o.operaciones} ventas listadas`}.`} />
+      <Tarjeta titulo="Contra el margen objetivo" valor={o.finalizadas.operaciones ? signo(o.finalizadas.diferencia) : "—"}
+        tono={o.finalizadas.operaciones ? tono(o.finalizadas.diferencia) : undefined}
+        detalle={o.finalizadas.operaciones
+          ? `Resultado final ${pesos(o.finalizadas.resultado)} − ${ROTULOS.gananciaObjetivo.toLowerCase()} ${pesos(o.finalizadas.ganancia)}, en ${o.finalizadas.operaciones === 1 ? "la venta finalizada" : `las ${o.finalizadas.operaciones} ventas finalizadas`}.`
+          : "Ninguna venta finalizada: las en curso se comparan al finalizar."} />
+    </dl>
   );
 }

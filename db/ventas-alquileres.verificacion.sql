@@ -182,12 +182,13 @@ controles(n, control, ok, detalle) as (
       or precio_objetivo <> (calc ->> 'precio_objetivo')::numeric or precio_total <> (calc ->> 'precio_total')::numeric),
     (select count(*) from fotos) || ' presupuestos'
   union all
-  select 24, 'T24 operaciones: cobrado ≤ acordado, vendido ⇔ venta vigente y copia del presupuesto',
+  select 24, 'T24 operaciones: cobrado ≤ acordado, vendido ⇔ venta vigente y copias del presupuesto vendido',
     not exists (select 1 from cifras where cobrado > importe_acordado or costos > 9999999999.99)
       and not exists (select 1 from public.va_presupuestos p where (p.estado = 'vendido')
         <> exists (select 1 from public.va_operaciones o where o.presupuesto_id = p.id and o.anulada_en is null))
       and not exists (select 1 from public.va_operaciones o join public.va_presupuestos p on p.id = o.presupuesto_id
-        where o.costo_estimado <> p.costo_total or o.precio_objetivo <> p.precio_objetivo),
+        where o.anulada_en is null and (o.costo_estimado <> p.costo_total or o.precio_objetivo <> p.precio_objetivo
+          or o.precio_final is distinct from p.precio_final or o.margen_objetivo <> p.margen_objetivo)),
     (select count(*) from cifras) || ' operaciones'
   union all
   select 25, 'T25 cada corrección reemplaza un movimiento anulado de la misma operación y tipo',
