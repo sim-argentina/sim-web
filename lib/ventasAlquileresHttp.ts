@@ -8,8 +8,8 @@ import { requireAdmin } from "@/lib/adminGuards";
 import { isAllowedOrigin, forbiddenOrigin } from "@/lib/originCheck";
 import { rateLimit, clientIp, tooManyResponse } from "@/lib/rateLimit";
 import { failResponse } from "@/lib/apiError";
-import { UUID_RE } from "@/lib/ventasAlquileresB1";
-import type { R } from "@/lib/ventasAlquileresServer";
+import { UUID_RE, mensajeError } from "@/lib/ventasAlquileresB1";
+import { leerOperacion, type R } from "@/lib/ventasAlquileresServer";
 
 export const SIN_CACHE = { "Cache-Control": "no-store, max-age=0" } as const;
 type Fallo = { ok: false; response: NextResponse };
@@ -61,3 +61,18 @@ export const noEncontrado = (que = "No existe.") => json({ error: que }, 404);
 export const esUuid = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v);
 export const entero = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 export const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Operaciones (B2/B3): si la escritura salió bien, devuelve la operación completa (con
+ * movimientos, ajustes y cifras) leída de nuevo. Si esa lectura falla, 500: la pantalla lo
+ * trata como incierto y, en las altas, reintenta con la misma clave.
+ */
+export async function responderOperacion(r: R<Record<string, unknown>>, contexto: string, idDe: (v: Record<string, unknown>) => unknown, status = 200): Promise<NextResponse> {
+  if (!r.ok) return responder(r, contexto, () => null);
+  const id = idDe(r.valor);
+  if (!esUuid(id)) return failResponse(500, "No se pudo completar la operación.", { logContext: `${contexto}: respuesta sin id` });
+  const op = await leer(`${contexto} (lectura)`, () => leerOperacion(id));
+  if (!op.ok) return op.response;
+  if (!op.valor) return noEncontrado(mensajeError("operacion_no_encontrada"));
+  return json({ operacion: op.valor, repetida: r.valor.repetida === true }, status);
+}

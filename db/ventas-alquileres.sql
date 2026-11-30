@@ -22,7 +22,9 @@
 --                                   PRECIO OBJETIVO (precio_objetivo), la referencia para
 --                                   comparar contra el presupuesto original. El precio final
 --                                   del presupuesto y el importe acordado quedan aparte.
---   · va_movimientos                ingresos recibidos y costos reales.
+--   · va_movimientos                ingresos recibidos y costos reales. No se editan: se anulan con
+--                                   motivo, o se corrigen (B2: anular y cargar el reemplazo, con
+--                                   reemplaza_id, en una sola transacción).
 --   · va_importe_ajustes            cada cambio del importe acordado (la baja, con motivo).
 --
 -- Reglas que viven acá:
@@ -41,7 +43,7 @@
 --   · Fechas de venta y de movimientos: hasta hoy en Argentina, nunca futuras.
 --
 -- Permisos: RLS sin policies; service_role solo LEE las tablas; las escrituras van
--- por las 8 RPC SECURITY DEFINER, que ejecuta solo service_role (las APIs del panel,
+-- por las 9 RPC SECURITY DEFINER, que ejecuta solo service_role (las APIs del panel,
 -- detrás de requireAdmin). Las funciones internas no las ejecuta nadie más que su
 -- dueño. Todas con search_path vacío y nombres calificados.
 -- Verificación: db/ventas-alquileres.verificacion.sql. Los cuerpos de las funciones
@@ -156,10 +158,14 @@ create table if not exists public.va_movimientos (
   importe numeric(12,2) not null check (importe > 0),
   anulado_en timestamptz,
   anulado_motivo text check (anulado_motivo is null or char_length(anulado_motivo) between 1 and 300),
+  -- B2: la corrección anula el original y carga este reemplazo en la misma transacción.
+  reemplaza_id uuid references public.va_movimientos (id),
   creado_en timestamptz not null default now(),
-  constraint va_movimientos_anulado_chk check ((anulado_en is null) = (anulado_motivo is null))
+  constraint va_movimientos_anulado_chk check ((anulado_en is null) = (anulado_motivo is null)),
+  constraint va_movimientos_reemplazo_chk check (reemplaza_id is null or reemplaza_id <> id)
 );
 create index if not exists va_movimientos_operacion_idx on public.va_movimientos (operacion_id);
+create unique index if not exists va_movimientos_reemplaza_uq on public.va_movimientos (reemplaza_id) where reemplaza_id is not null;
 
 create table if not exists public.va_importe_ajustes (
   id uuid primary key default gen_random_uuid(),
@@ -672,10 +678,15 @@ declare
   v_estado text;
   v_anulada timestamptz;
 begin
-  if tg_op = 'UPDATE' and ((new.clave, new.operacion_id, new.tipo, new.fecha, new.concepto, new.importe, new.creado_en)
-       is distinct from (old.clave, old.operacion_id, old.tipo, old.fecha, old.concepto, old.importe, old.creado_en)
+  if tg_op = 'UPDATE' and ((new.clave, new.operacion_id, new.tipo, new.fecha, new.concepto, new.importe, new.reemplaza_id, new.creado_en)
+       is distinct from (old.clave, old.operacion_id, old.tipo, old.fecha, old.concepto, old.importe, old.reemplaza_id, old.creado_en)
      or old.anulado_en is not null) then
     raise exception 'movimiento_inmutable' using errcode = '55000';
+  end if;
+  if tg_op = 'INSERT' and new.reemplaza_id is not null and (new.anulado_en is not null or not exists (
+       select 1 from public.va_movimientos o
+       where o.id = new.reemplaza_id and o.operacion_id = new.operacion_id and o.tipo = new.tipo and o.anulado_en is not null)) then
+    raise exception 'movimiento_reemplazo_invalido' using errcode = '55000';
   end if;
   select estado, anulada_en into v_estado, v_anulada from public.va_operaciones where id = new.operacion_id;
   if v_anulada is not null then
@@ -1458,6 +1469,87 @@ begin
 end
 $fn$;
 
+-- B2: corregir = anular el movimiento con su motivo y cargar el reemplazo (mismo tipo),
+-- todo o nada. Idempotente por p_clave (la del reemplazo). Las mismas reglas que anular y
+-- registrar: los cobros se corrigen también con la operación finalizada; los costos, no.
+create or replace function public.va_movimiento_corregir(p_clave uuid, p_id uuid, p_datos jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_datos jsonb := coalesce(p_datos, '{}'::jsonb);
+  m public.va_movimientos%rowtype;
+  nuevo public.va_movimientos%rowtype;
+  op public.va_operaciones%rowtype;
+  v_motivo text;
+  v_fecha date;
+  v_concepto text;
+  v_importe numeric;
+  v_suma numeric;
+begin
+  perform public.va_claves(v_datos, array['motivo', 'fecha', 'concepto', 'importe']);
+  if p_clave is null then
+    raise exception 'datos_invalidos:clave' using errcode = '22023';
+  end if;
+  select * into m from public.va_movimientos where id = p_id;
+  if not found then
+    raise exception 'movimiento_no_encontrado' using errcode = 'P0002';
+  end if;
+  select * into op from public.va_operaciones where id = m.operacion_id for update;
+  select * into nuevo from public.va_movimientos where clave = p_clave;
+  if found then
+    if nuevo.reemplaza_id is distinct from p_id then
+      raise exception 'clave_reutilizada' using errcode = '22023';
+    end if;
+    return jsonb_build_object('movimiento', to_jsonb(nuevo) - 'clave', 'operacion', public.va_operacion_json(op.id), 'repetida', true);
+  end if;
+  select * into m from public.va_movimientos where id = p_id;
+  if m.anulado_en is not null then
+    raise exception 'movimiento_anulado' using errcode = '55000';
+  end if;
+  if op.anulada_en is not null then
+    raise exception 'operacion_anulada' using errcode = '55000';
+  end if;
+  if m.tipo = 'costo' and op.estado = 'finalizada' then
+    raise exception 'operacion_finalizada' using errcode = '55000';
+  end if;
+  v_motivo := public.va_texto(v_datos, 'motivo', 300);
+  if v_motivo is null then
+    raise exception 'datos_invalidos:motivo' using errcode = '22023';
+  end if;
+  v_fecha := public.va_fecha(v_datos, 'fecha');
+  if v_fecha is null or v_fecha > public.va_hoy() then
+    raise exception 'datos_invalidos:fecha' using errcode = '22023';
+  end if;
+  v_concepto := public.va_texto(v_datos, 'concepto', 120);
+  if v_concepto is null then
+    raise exception 'datos_invalidos:concepto' using errcode = '22023';
+  end if;
+  v_importe := public.va_importe(v_datos, 'importe', 0.01, 9999999999.99);
+  if v_importe is null then
+    raise exception 'datos_invalidos:importe' using errcode = '22023';
+  end if;
+  if (v_fecha, v_concepto, v_importe) is not distinct from (m.fecha, m.concepto, m.importe) then
+    raise exception 'sin_cambio' using errcode = '55000';
+  end if;
+  select coalesce(sum(importe), 0) into v_suma from public.va_movimientos
+  where operacion_id = op.id and tipo = m.tipo and anulado_en is null and id <> m.id;
+  if m.tipo = 'ingreso' and v_suma + v_importe > op.importe_acordado then
+    raise exception 'cobro_supera_pendiente' using errcode = '55000';
+  end if;
+  if m.tipo = 'costo' and v_suma + v_importe > 9999999999.99 then
+    raise exception 'fuera_de_rango:costos' using errcode = '22003';
+  end if;
+  update public.va_movimientos set anulado_en = now(), anulado_motivo = v_motivo where id = m.id;
+  insert into public.va_movimientos (clave, operacion_id, tipo, fecha, concepto, importe, reemplaza_id)
+  values (p_clave, op.id, m.tipo, v_fecha, v_concepto, v_importe, m.id)
+  returning * into nuevo;
+  return jsonb_build_object('movimiento', to_jsonb(nuevo) - 'clave', 'operacion', public.va_operacion_json(op.id));
+end
+$fn$;
+
 -- ── 11. Permisos ───────────────────────────────────────────────────────────
 alter table public.va_categorias enable row level security;
 alter table public.va_opciones enable row level security;
@@ -1502,6 +1594,7 @@ revoke all on function public.va_alquiler_crear(uuid, jsonb) from public, anon, 
 revoke all on function public.va_operacion_gestionar(uuid, integer, text, jsonb) from public, anon, authenticated;
 revoke all on function public.va_movimiento_registrar(uuid, uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.va_movimiento_anular(uuid, text) from public, anon, authenticated;
+revoke all on function public.va_movimiento_corregir(uuid, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.va_catalogo_gestionar(text, uuid, integer, jsonb) to service_role;
 grant execute on function public.va_presupuesto_guardar(uuid, uuid, integer, jsonb) to service_role;
 grant execute on function public.va_presupuesto_estado(uuid, integer, text, uuid) to service_role;
@@ -1510,3 +1603,4 @@ grant execute on function public.va_alquiler_crear(uuid, jsonb) to service_role;
 grant execute on function public.va_operacion_gestionar(uuid, integer, text, jsonb) to service_role;
 grant execute on function public.va_movimiento_registrar(uuid, uuid, jsonb) to service_role;
 grant execute on function public.va_movimiento_anular(uuid, text) to service_role;
+grant execute on function public.va_movimiento_corregir(uuid, uuid, jsonb) to service_role;

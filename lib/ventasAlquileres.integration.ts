@@ -13,7 +13,7 @@ import { hoyEnSim, sumarDias } from "@/lib/agenda";
 //   1) contrato de cálculo: public.va_calcular y calcularPresupuesto dan lo mismo al centavo
 //      (ejemplos, 600 casos al azar en todo el rango y los errores con su código);
 //   2) permisos por la API real (PostgREST) y por rol de la base: anon y authenticated no
-//      ejecutan ni leen nada; service_role ejecuta solo las 8 RPC y no escribe tablas;
+//      ejecutan ni leen nada; service_role ejecuta solo las 9 RPC y no escribe tablas;
 //   3) recorrido de la venta (§3): catálogo → presupuesto (copia) → enviado → negociado →
 //      venta con anticipo → costos → FINALIZAR CON SALDO → cobro posterior sin reabrir →
 //      costos bloqueados hasta reabrir; cifras de la base = cifras de TypeScript;
@@ -217,9 +217,9 @@ async function main() {
     assert.equal(sql("select count(*) from pg_roles where rolname = 'zz_va_sin_permisos';"), "0", "el rol de prueba no quedó");
     // search_path vacío y SECURITY DEFINER solo en las RPC (lo mismo que la verificación, desde la suite).
     assert.equal(sql(`select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'va\\_%' and proconfig is distinct from array['search_path=""'];`), "0");
-    assert.equal(sql(`select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'va\\_%' and prosecdef;`), "8");
+    assert.equal(sql(`select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'va\\_%' and prosecdef;`), "9");
     assert.equal(sql(`select count(*) from public.va_operaciones where nombre like '${MARCA}%';`), "0", "nada se creó por los caminos prohibidos");
-    console.log("OK — (2) permisos: anon/authenticated/PUBLIC sin acceso; service_role solo lee tablas y ejecuta solo las 8 RPC; search_path vacío.");
+    console.log("OK — (2) permisos: anon/authenticated/PUBLIC sin acceso; service_role solo lee tablas y ejecuta solo las 9 RPC; search_path vacío.");
   }
 
   // ── 3) Recorrido de la venta ──────────────────────────────────────────
@@ -540,10 +540,10 @@ async function main() {
   {
     const verificacion = sql(readFileSync("db/ventas-alquileres.verificacion.sql", "utf8"));
     const resultado = verificacion.split("\n").find((l) => l.startsWith("RESULTADO VA-B0"));
-    assert.ok(resultado && /\|t\|24 de 24$/.test(resultado), `verificación con los datos de la suite: ${resultado}\n${verificacion}`);
+    assert.ok(resultado && /\|t\|25 de 25$/.test(resultado), `verificación con los datos de la suite: ${resultado}\n${verificacion}`);
     const huellaDespues = huellaAjena();
     assert.equal(huellaDespues, huellaAntes, "ninguna tabla fuera de va_* cambió (Finanzas, con md5 de cada fin_*)");
-    console.log("OK — (8) independencia: Finanzas y el resto de las tablas idénticas; verificación 24/24 sobre los datos de la suite.");
+    console.log("OK — (8) independencia: Finanzas y el resto de las tablas idénticas; verificación 25/25 sobre los datos de la suite.");
   }
 
   limpiar();

@@ -4,7 +4,7 @@
 -- Una sola consulta SELECT: no escribe nada (va_calcular es immutable), así que se
 -- puede correr también en Producción después de migrar, como poscontrol.
 -- Cada fila es un control (ok = true/false); la última es el resumen:
---   "RESULTADO VA-B0 | t | 24 de 24".
+--   "RESULTADO VA-B0 | t | 25 de 25" (T25, las correcciones, llegó con B2).
 --
 --   docker exec -i supabase_db_sim-web-pruebas psql -U postgres -d postgres -X -f - < db/ventas-alquileres.verificacion.sql
 --
@@ -24,7 +24,8 @@ rpc(firma) as (values
   ('va_alquiler_crear(uuid, jsonb)'),
   ('va_operacion_gestionar(uuid, integer, text, jsonb)'),
   ('va_movimiento_registrar(uuid, uuid, jsonb)'),
-  ('va_movimiento_anular(uuid, text)')),
+  ('va_movimiento_anular(uuid, text)'),
+  ('va_movimiento_corregir(uuid, uuid, jsonb)')),
 funcs as (
   select p.oid, p.proname, p.proname || '(' || oidvectortypes(p.proargtypes) || ')' as firma, p.prosecdef, p.proconfig,
          coalesce(p.proacl, acldefault('f', p.proowner)) as acl, p.prosrc
@@ -91,9 +92,9 @@ controles(n, control, ok, detalle) as (
     'escribe solo por RPC'
   -- ── Funciones ──
   union all
-  select 7, 'T7 las ocho RPC existen y son SECURITY DEFINER',
-    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) = 8,
-    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) || ' de 8'
+  select 7, 'T7 las nueve RPC existen y son SECURITY DEFINER',
+    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) = 9,
+    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) || ' de 9'
   union all
   select 8, 'T8 ninguna otra función va_* es SECURITY DEFINER',
     not exists (select 1 from funcs f where f.prosecdef and f.firma not in (select firma from rpc)),
@@ -188,6 +189,12 @@ controles(n, control, ok, detalle) as (
       and not exists (select 1 from public.va_operaciones o join public.va_presupuestos p on p.id = o.presupuesto_id
         where o.costo_estimado <> p.costo_total or o.precio_objetivo <> p.precio_objetivo),
     (select count(*) from cifras) || ' operaciones'
+  union all
+  select 25, 'T25 cada corrección reemplaza un movimiento anulado de la misma operación y tipo',
+    not exists (select 1 from public.va_movimientos n left join public.va_movimientos o on o.id = n.reemplaza_id
+      where n.reemplaza_id is not null
+        and (o.id is null or o.anulado_en is null or o.operacion_id <> n.operacion_id or o.tipo <> n.tipo)),
+    (select count(*) from public.va_movimientos where reemplaza_id is not null) || ' correcciones'
 )
 select control, ok, detalle from (
   select n, control, ok, detalle from controles

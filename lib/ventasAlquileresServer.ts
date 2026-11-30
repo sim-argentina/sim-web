@@ -5,11 +5,12 @@
 // No lee ni escribe ninguna tabla fuera de va_* (lo controla lib/ventasAlquileresB1.test.ts).
 
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { aCentavos, type Centavos } from "@/lib/ventasAlquileres";
+import { aCentavos, type Centavos, type EstadoOperacion, type TipoMovimiento, type TipoOperacion } from "@/lib/ventasAlquileres";
 import {
   mensajeError, normalizar,
   type CatalogoDto, type CategoriaDto, type EstadoPresupuesto, type ItemDto, type OpcionDto, type PresupuestoDto, type PresupuestoFilaDto,
 } from "@/lib/ventasAlquileresB1";
+import { cifrasDe, type AjusteDto, type FiltroEstado, type MovimientoDto, type OperacionDto, type OperacionFilaDto } from "@/lib/ventasAlquileresOperaciones";
 
 type Fila = Record<string, unknown>;
 export type ErrorConocido = { status: number; codigo: string; error: string; campo?: string };
@@ -118,4 +119,72 @@ export async function leerPresupuesto(id: string): Promise<PresupuestoDto | null
     .select("*, items:va_presupuesto_items(id, orden, categoria, opcion_id, descripcion, cantidad, costo_unitario)").eq("id", id).maybeSingle();
   if (error) throw new Error(`presupuesto: ${error.message}`);
   return data ? aPresupuesto(data as Fila) : null;
+}
+
+// ── Operaciones: eventos de alquiler (B2) y ventas (B3) ─────────────────────
+// Las cifras se calculan acá con cifrasOperacion (la misma definición que
+// va_operacion_cifras; la integración compara las dos). clave no se lee nunca.
+const COLUMNAS_OPERACION =
+  "id, tipo, nombre, cliente, fecha, importe_acordado, costo_estimado, presupuesto_id, precio_objetivo, lugar, simuladores, estado, finalizada_en, anulada_en, anulada_motivo, version, creado_en, actualizado_en";
+const COLUMNAS_MOVIMIENTO = "id, operacion_id, tipo, fecha, concepto, importe, anulado_en, anulado_motivo, reemplaza_id, creado_en";
+
+export function aMovimiento(f: Fila): MovimientoDto {
+  return {
+    id: String(f.id), operacionId: String(f.operacion_id), tipo: f.tipo as TipoMovimiento, fecha: String(f.fecha), concepto: String(f.concepto),
+    importe: req(f.importe), anuladoEn: texto(f.anulado_en), anuladoMotivo: texto(f.anulado_motivo), reemplazaId: texto(f.reemplaza_id),
+    creadoEn: String(f.creado_en),
+  };
+}
+function aAjuste(f: Fila): AjusteDto {
+  return { id: String(f.id), anterior: req(f.importe_anterior), nuevo: req(f.importe_nuevo), motivo: texto(f.motivo), creadoEn: String(f.creado_en) };
+}
+const porCreacion = <T extends { creadoEn: string; id: string }>(a: T, b: T) => a.creadoEn.localeCompare(b.creadoEn) || a.id.localeCompare(b.id);
+
+function aOperacionBase(f: Fila, movimientos: MovimientoDto[]) {
+  const base = {
+    id: String(f.id), tipo: f.tipo as TipoOperacion, nombre: String(f.nombre), cliente: texto(f.cliente), fecha: String(f.fecha),
+    importeAcordado: req(f.importe_acordado), costoEstimado: n(f.costo_estimado), presupuestoId: texto(f.presupuesto_id),
+    precioObjetivo: n(f.precio_objetivo), lugar: texto(f.lugar), simuladores: f.simuladores === null || f.simuladores === undefined ? null : Number(f.simuladores),
+    estado: f.estado as EstadoOperacion, finalizadaEn: texto(f.finalizada_en), anuladaEn: texto(f.anulada_en), anuladaMotivo: texto(f.anulada_motivo),
+    version: Number(f.version), creadoEn: String(f.creado_en), actualizadoEn: String(f.actualizado_en),
+  };
+  return { ...base, cifras: cifrasDe(base, movimientos) };
+}
+
+export type FiltroOperaciones = { tipo: TipoOperacion; estado?: FiltroEstado; desde?: string; hasta?: string; q?: string };
+
+/** Listado por fecha de la operación (venta: de venta; alquiler: del evento), más nuevas primero. */
+export async function listarOperaciones(f: FiltroOperaciones): Promise<OperacionFilaDto[]> {
+  const filas = await todas((a, b) => {
+    let q = supabaseAdmin.from("va_operaciones").select(`${COLUMNAS_OPERACION}, movimientos:va_movimientos(tipo, importe, anulado_en)`).eq("tipo", f.tipo);
+    if (f.estado === "anulada") q = q.not("anulada_en", "is", null);
+    else {
+      q = q.is("anulada_en", null);
+      if (f.estado) q = q.eq("estado", f.estado);
+    }
+    if (f.desde) q = q.gte("fecha", f.desde);
+    if (f.hasta) q = q.lte("fecha", f.hasta);
+    return q.order("fecha", { ascending: false }).order("creado_en", { ascending: false }).order("id").range(a, b);
+  }, "operaciones");
+  // Igual que en presupuestos: la búsqueda se resuelve acá, sin armar sintaxis de PostgREST con texto del usuario.
+  const buscado = f.q ? normalizar(f.q) : "";
+  return filas
+    .filter((r) => !buscado || normalizar(`${r.nombre} ${r.cliente ?? ""} ${r.lugar ?? ""}`).includes(buscado))
+    .map((r) => {
+      const movs = ((r.movimientos as Fila[] | null) ?? []).map((m) => ({ tipo: m.tipo as TipoMovimiento, importe: req(m.importe), anuladoEn: texto(m.anulado_en) }));
+      return { ...aOperacionBase(r, movs as MovimientoDto[]), movimientosVigentes: movs.filter((m) => m.anuladoEn === null).length };
+    });
+}
+
+/** La operación con sus movimientos (más viejos primero) y los ajustes del importe acordado. */
+export async function leerOperacion(id: string): Promise<OperacionDto | null> {
+  const { data, error } = await supabaseAdmin.from("va_operaciones")
+    .select(`${COLUMNAS_OPERACION}, notas, movimientos:va_movimientos(${COLUMNAS_MOVIMIENTO}), ajustes:va_importe_ajustes(id, importe_anterior, importe_nuevo, motivo, creado_en)`)
+    .eq("id", id).maybeSingle();
+  if (error) throw new Error(`operacion: ${error.message}`);
+  if (!data) return null;
+  const f = data as Fila;
+  const movimientos = ((f.movimientos as Fila[] | null) ?? []).map(aMovimiento).sort((a, b) => a.fecha.localeCompare(b.fecha) || porCreacion(a, b));
+  const ajustes = ((f.ajustes as Fila[] | null) ?? []).map(aAjuste).sort(porCreacion);
+  return { ...aOperacionBase(f, movimientos), notas: texto(f.notas), movimientos, ajustes };
 }

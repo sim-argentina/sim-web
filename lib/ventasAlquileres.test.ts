@@ -418,11 +418,11 @@ function main() {
     const ajenos = [...nombrados].filter((n) => !n.startsWith("va_"));
     assert.deepEqual(ajenos, [], `el SQL nombra solo objetos va_* (ajenos: ${ajenos.join(", ")})`);
     assert.ok(!/\b(fin|crm|colectivo|empresa|mensualidad|reservas?|turnos)_[a-z]/i.test(sql), "ninguna tabla de otro módulo en el código SQL");
-    assert.ok(!/security\s+definer/i.test(sql.replace(/create or replace function public\.va_(catalogo_gestionar|presupuesto_guardar|presupuesto_estado|venta_registrar|alquiler_crear|operacion_gestionar|movimiento_registrar|movimiento_anular)\([\s\S]*?\$fn\$;/g, "")),
-      "SECURITY DEFINER solo en las 8 RPC");
+    assert.ok(!/security\s+definer/i.test(sql.replace(/create or replace function public\.va_(catalogo_gestionar|presupuesto_guardar|presupuesto_estado|venta_registrar|alquiler_crear|operacion_gestionar|movimiento_registrar|movimiento_anular|movimiento_corregir)\([\s\S]*?\$fn\$;/g, "")),
+      "SECURITY DEFINER solo en las 9 RPC");
     const funciones = [...sql.matchAll(/create or replace function (public\.va_[a-z_]+)\(/g)].length;
     const conSearchPath = [...sql.matchAll(/create or replace function public\.va_[a-z_]+\([\s\S]*?set search_path = ''[\s\S]*?\$fn\$/g)].length;
-    assert.equal(funciones, 29);
+    assert.equal(funciones, 30);
     assert.equal(conSearchPath, funciones, "todas las funciones fijan search_path vacío");
     const orden = readFileSync("db/orden.txt", "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
     assert.ok(orden.includes("ventas-alquileres.sql") && !orden.includes("ventas-alquileres.verificacion.sql"), "orden.txt aplica el esquema, no la verificación");

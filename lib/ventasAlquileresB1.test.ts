@@ -135,12 +135,14 @@ async function main() {
     assert.match(layout, /if \(\(await getCurrentAdminRole\(\)\) !== "admin"\) redirect\("\/admin\/calendario"\)/, "layout: solo admin en el servidor");
     const paginas = walk("app/admin/(panel)/ventas-alquileres");
     assert.ok(!paginas.some((p) => /\/(loading|template)\.tsx$/.test(p)), "sin loading.tsx ni template.tsx en el segmento");
-    assert.ok(!paginas.some((p) => /\/(ventas|alquileres)\//.test(p)), "ventas y alquileres todavía no tienen páginas (B2/B3)");
+    assert.ok(!paginas.some((p) => /\/ventas\//.test(p)), "ventas todavía no tiene páginas (B3); alquileres llegó en B2");
     assert.match(leer("middleware.ts"), /"\/admin\/ventas-alquileres"/, "en la lista solo-admin del middleware");
 
     const rutas = walk("app/api/admin/ventas-alquileres").filter((p) => p.endsWith("/route.ts"));
     assert.deepEqual(rutas.map((p) => p.replace("app/api/admin/ventas-alquileres/", "")).sort(),
-      ["catalogo/route.ts", "presupuestos/[id]/estado/route.ts", "presupuestos/[id]/route.ts", "presupuestos/route.ts"], "rutas de B1 (ninguna de venta todavía)");
+      ["alquileres/route.ts", "catalogo/route.ts", "movimientos/[id]/route.ts", "operaciones/[id]/estado/route.ts", "operaciones/[id]/movimientos/route.ts",
+        "operaciones/[id]/route.ts", "presupuestos/[id]/estado/route.ts", "presupuestos/[id]/route.ts", "presupuestos/route.ts"],
+      "rutas de B1 y B2 (ninguna de venta todavía: B3)");
     for (const p of rutas) {
       const src = leer(p);
       const metodos = [...src.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]);
@@ -186,7 +188,10 @@ async function main() {
     assert.ok(tablas.length && tablas.every((t) => t.startsWith("va_")), `solo tablas va_* (${tablas.join(", ")})`);
     const embebidas = [...server.matchAll(/(?:select\(|, |\()([a-z]+_[a-z_]+)\(/g)].map((m) => m[1]).filter((t) => !t.startsWith("va_"));
     assert.deepEqual(embebidas, [], "las relaciones embebidas también son va_*");
-    const rpcs = [...walk("app/api/admin/ventas-alquileres"), "lib/ventasAlquileresServer.ts"].flatMap((p) => [...leer(p).matchAll(/rpc(?:<[^>]*>)?\("([a-z_]+)"/g)].map((m) => m[1]));
+    const rpcs = [...walk("app/api/admin/ventas-alquileres"), "lib/ventasAlquileresServer.ts"].flatMap((p) => [...leer(p).matchAll(/rpc(?:<[^(]*>)?\("([a-z_]+)"/g)].map((m) => m[1]));
+    // Con el genérico (rpc<Record<…>>("…")) también: son casi todas las llamadas.
+    assert.deepEqual([...new Set(rpcs)].sort(), ["va_alquiler_crear", "va_catalogo_gestionar", "va_movimiento_anular", "va_movimiento_corregir",
+      "va_movimiento_registrar", "va_operacion_gestionar", "va_presupuesto_estado", "va_presupuesto_guardar"], "las RPC que usan las rutas (va_venta_registrar llega en B3)");
     assert.ok(rpcs.length && rpcs.every((n) => n.startsWith("va_")), `solo RPC va_* (${[...new Set(rpcs)].join(", ")})`);
     assert.ok(![...walk("components/ventas-alquileres"), ...walk("app/api/admin/ventas-alquileres")].some((p) => /finanzas|crm/i.test(leer(p).split("\n").filter((l) => /^\s*import /.test(l)).join("\n"))),
       "ni pantallas ni rutas importan Finanzas o el CRM");

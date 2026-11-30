@@ -22,9 +22,11 @@ export function NotaImportes({ className }: { className?: string }) {
 }
 
 /** Campo de texto con etiqueta, error y ayuda. */
-export function CampoTexto({ etiqueta, valor, onCambio, error, ayuda, max, tipo = "text", modo, deshabilitado, placeholder, id: idExterno, obligatorio }: {
+export function CampoTexto({ etiqueta, valor, onCambio, error, ayuda, max, tipo = "text", modo, deshabilitado, placeholder, id: idExterno, obligatorio, desde, hasta }: {
   etiqueta: string; valor: string; onCambio: (v: string) => void; error?: string | null; ayuda?: ReactNode; max?: number; tipo?: string;
   modo?: "text" | "decimal" | "numeric"; deshabilitado?: boolean; placeholder?: string; id?: string; obligatorio?: boolean;
+  /** Con tipo="date": límites del calendario (YYYY-MM-DD). La base vuelve a validar. */
+  desde?: string; hasta?: string;
 }) {
   const propio = useId();
   const id = idExterno ?? propio;
@@ -33,7 +35,7 @@ export function CampoTexto({ etiqueta, valor, onCambio, error, ayuda, max, tipo 
       <label htmlFor={id} className="block text-sm font-semibold text-white/80">
         {etiqueta}{obligatorio ? <span className="text-red-400"> *</span> : null}
       </label>
-      <input id={id} type={tipo} inputMode={modo} maxLength={max} value={valor} onChange={(e) => onCambio(e.target.value)} disabled={deshabilitado}
+      <input id={id} type={tipo} inputMode={modo} maxLength={max} min={desde} max={hasta} value={valor} onChange={(e) => onCambio(e.target.value)} disabled={deshabilitado}
         placeholder={placeholder} autoComplete="off" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className={INPUT} />
       {error ? <p id={`${id}-error`} className="text-xs font-semibold text-red-300">{error}</p> : ayuda ? <p className="text-xs text-white/50">{ayuda}</p> : null}
     </div>

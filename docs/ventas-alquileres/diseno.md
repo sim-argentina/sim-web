@@ -4,8 +4,9 @@ Módulo privado del admin para presupuestar la venta de simuladores, registrar v
 alquiler, y comparar lo esperado con lo real. Carga manual, solo administrador, independiente de
 Finanzas y de los demás circuitos comerciales.
 
-**Estado (29/11/2026): B0 implementado y verificado en local. Sin migrar, sin publicar, sin
-pantallas.** B1–B4 pendientes (ver [Bloques](#bloques)).
+**Estado (30/11/2026):** B0 y B1 implementados y commiteados en local. B2 (eventos de alquiler)
+implementado y verificado en local, **sin commit**. Sin migrar ni publicar; B3 y B4 pendientes (ver
+[Bloques](#bloques)).
 
 ## Decisiones aprobadas
 
@@ -36,6 +37,10 @@ Diseño aprobado por el owner el 29/11/2026, con estas precisiones:
    - el **precio final** guardado en el presupuesto y el **importe acordado** de la venta se
      conservan por separado;
    - no hay historial de versiones del presupuesto en esta etapa.
+6. **Corregir un movimiento** (B2, para «anular y reemplazar cuando corresponda»): una sola RPC,
+   `va_movimiento_corregir`, anula el original con su motivo y carga el reemplazo en la misma
+   transacción. Si el reemplazo no es válido o falla, el original queda vigente. Sigue las reglas
+   de anular: los cobros se corrigen también con la operación finalizada; los costos, solo en curso.
 
 ## Fórmulas
 
@@ -140,7 +145,7 @@ acordado $ 2.900.000, costos estimados $ 2.550.000.
 | `va_presupuestos` | Referencia, cliente, fecha, estado, margen objetivo, costo y cobro de traslado e instalación (cobro vacío = incluido), precio final, notas, `duplicado_de`. Más la **foto** que escribe la RPC: `costo_total`, `precio_objetivo` y `precio_total`. |
 | `va_presupuesto_items` | **Copia** de cada línea: categoría, descripción, cantidad y costo unitario. `opcion_id` es solo una referencia; el catálogo nunca la cambia. |
 | `va_operaciones` | Venta (desde un presupuesto: copia `costo_estimado` y `precio_objetivo`) o alquiler (lugar, simuladores, costo estimado opcional). Guarda importe acordado, estado (`en_curso`/`finalizada`), anulación con motivo y `version`. |
-| `va_movimientos` | Ingresos y costos: fecha (hasta hoy en Argentina), concepto libre e importe > 0. Se anulan con motivo; no se editan. |
+| `va_movimientos` | Ingresos y costos: fecha (hasta hoy en Argentina), concepto libre e importe > 0. No se editan: se anulan con motivo, o se **corrigen** (B2): la corrección anula el original y carga el reemplazo, que lo señala con `reemplaza_id` (único: un reemplazo por movimiento). |
 | `va_importe_ajustes` | Cada cambio del importe acordado: anterior, nuevo y motivo (obligatorio si baja). |
 
 Reglas de integridad, que también cubren triggers por si una RPC futura las olvida:
@@ -167,8 +172,8 @@ precio final.
 
 | Operación | Se puede |
 |---|---|
-| en curso | editar datos e importe, cargar y anular ingresos y costos, finalizar, anular (sin movimientos vigentes) |
-| finalizada | cargar y anular **ingresos**, reabrir, anular (sin movimientos vigentes) |
+| en curso | editar datos e importe, cargar, anular y corregir ingresos y costos, finalizar, anular (sin movimientos vigentes) |
+| finalizada | cargar, anular y corregir **ingresos**, reabrir, anular (sin movimientos vigentes). Los costos y los datos, solo reabriendo. |
 | anulada | nada |
 
 ## RPC
@@ -187,6 +192,7 @@ reintento devuelve lo mismo con `repetida: true`. Las ediciones llevan `p_versio
 | `va_operacion_gestionar(id, version, accion, datos)` | editar (con `motivo_ajuste` si baja el importe), finalizar, reabrir, anular (con `motivo`) |
 | `va_movimiento_registrar(clave, operacion, datos)` | un ingreso o un costo |
 | `va_movimiento_anular(id, motivo)` | anula un movimiento (repetir no falla) |
+| `va_movimiento_corregir(clave, id, datos)` | B2: anula el movimiento con `datos.motivo` y carga el reemplazo (mismo tipo; fecha, concepto, importe), **todo o nada**. Idempotente por la clave del reemplazo. Valida todo antes de anular; con un costo, exige la operación en curso. |
 
 Códigos de error, para mapear en B1:
 
@@ -197,7 +203,7 @@ Códigos de error, para mapear en B1:
 | `*_no_encontrado/a` | P0002 | 404 | `presupuesto_no_encontrado` |
 | `version_desactualizada` | 40001 | 409 | otra pestaña guardó antes |
 | `nombre_repetido` | 23505 | 409 | categoría u opción con el mismo nombre |
-| reglas de estado | 55000 | 409 | `presupuesto_no_editable`, `presupuesto_no_vendible`, `presupuesto_incompleto`, `transicion_invalida`, `operacion_finalizada`, `operacion_anulada`, `operacion_con_movimientos`, `cobro_supera_acordado`, `cobro_supera_pendiente`, `acordado_menor_que_cobrado`, `servicios_superan_total`, `categoria_no_disponible`, `sin_cambio` |
+| reglas de estado | 55000 | 409 | `presupuesto_no_editable`, `presupuesto_no_vendible`, `presupuesto_incompleto`, `transicion_invalida`, `operacion_finalizada`, `operacion_anulada`, `operacion_con_movimientos`, `cobro_supera_acordado`, `cobro_supera_pendiente`, `acordado_menor_que_cobrado`, `servicios_superan_total`, `categoria_no_disponible`, `sin_cambio`, `movimiento_anulado` (B2: ya anulado o corregido) |
 | `clave_reutilizada` | 22023 | 409 | la misma clave para otra cosa |
 
 ## Resúmenes
@@ -238,30 +244,31 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 
 - `db/ventas-alquileres.verificacion.sql` es **una sola consulta SELECT de solo lectura**. Sirve
   también como poscontrol en Producción después de migrar; tiene que terminar en
-  `RESULTADO VA-B0 | t | 24 de 24`.
+  `RESULTADO VA-B0 | t | 25 de 25` (el control 25, las correcciones, llegó con B2).
 - `db/orden.txt` lo incluye como 13m.
 - Reaplicar toda la cadena sin `--reset` sobre una base existente falla en M8C.1 y deja Mensualidades
   rota. Mientras tanto, este archivo se aplica solo, como arriba. Detalle en
   [../pruebas-entorno-aislado.md](../pruebas-entorno-aislado.md), «Problema conocido: reaplicar M8C.1
   sin `--reset`».
 - Publicar (solo con autorización del owner): SQL por MCP **antes** que la app, verificación en
-  Producción y recién después merge y deploy de B1.
+  Producción y recién después merge y deploy de la app.
 
 ## Pruebas
 
 | Archivo | Cubre |
 |---|---|
 | `lib/ventasAlquileres.test.ts` (puro) | lectura de importes y porcentajes; precio objetivo mínimo exacto en 20.000 casos al azar y en los bordes; tabla A; avisos; errores; rango completo sin desbordar; operaciones y resúmenes B, C y D; formatos; aislamiento estático |
-| `db/ventas-alquileres.verificacion.sql` (solo lectura) | RLS sin policies; privilegios de tablas y funciones por rol y para PUBLIC; `SECURITY DEFINER` solo en las 8 RPC; `search_path` vacío en las 29 funciones; independencia; los ejemplos; la integridad de lo guardado |
+| `db/ventas-alquileres.verificacion.sql` (solo lectura) | RLS sin policies; privilegios de tablas y funciones por rol y para PUBLIC; `SECURITY DEFINER` solo en las 9 RPC; `search_path` vacío en las 30 funciones; independencia; los ejemplos; la integridad de lo guardado; cada corrección reemplaza a un anulado de la misma operación y tipo |
 | `lib/ventasAlquileres.integration.ts` (base local) | contrato SQL↔TS (401 cálculos y 222 errores); permisos por PostgREST con anon y service_role, y por rol de base con authenticated y PUBLIC; recorridos de venta y alquiler; finalizar con saldo y cobrar después; ajustes; anulaciones; duplicar; reintentos; carrera real de cobros; fecha argentina con la zona corrida; 11 escrituras directas frenadas; independencia |
+| B1 y B2 | Ver sus guías: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) y [b2-alquileres.md](b2-alquileres.md) (pruebas puras e integración por las rutas reales). |
 
 ## Bloques
 
 | Bloque | Alcance | Estado |
 |---|---|---|
 | B0 | Base, cálculo y esta documentación | Implementado y verificado en local; commit local `477fda1`; sin migrar |
-| B1 | Acceso (menú, `ADMIN_ONLY` del middleware, layout, APIs con `requireAdmin`), catálogo, presupuestos (editor, estados, duplicar). Guía: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) | Implementado y verificado en local; sin push ni migrar |
-| B2 | Eventos de alquiler: ficha, ingresos y costos, finalizar, reabrir y anular, resumen y listado | Pendiente |
+| B1 | Acceso (menú, `ADMIN_ONLY` del middleware, layout, APIs con `requireAdmin`), catálogo, presupuestos (editor, estados, duplicar). Guía: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) | Commit local `63b7cc5`; sin push ni migrar |
+| B2 | Eventos de alquiler: ficha, ingresos y costos (con corrección), finalizar, reabrir y anular, resumen y listado. Componentes compartidos para B3. Guía: [b2-alquileres.md](b2-alquileres.md) | Implementado y verificado en local; **sin commit**, sin migrar |
 | B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado | Pendiente |
 | B4 | QA en celular y escritorio, guía de uso y publicación | Pendiente |
 
@@ -270,7 +277,7 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 - **Sin historial de versiones (decisión de esta etapa).** Editar un presupuesto enviado pisa lo
   anterior. La referencia estable es el precio objetivo; la «Diferencia respecto del precio
   objetivo» junta negociación, redondeos y ajustes previos al envío, sin distinguirlos.
-- **Los movimientos no se editan:** se anulan con motivo y se cargan de nuevo.
+- **Los movimientos no se editan:** se anulan con motivo, o se corrigen (anular y cargar el reemplazo en una sola transacción).
 - **Fechas:** venta y movimientos, hasta hoy (Argentina). Evento de alquiler, cualquier fecha entre
   2000 y 2100.
 - **Un caso límite del precio objetivo:** si C es enorme, el precio objetivo puede pasarse del
