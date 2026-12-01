@@ -4,10 +4,9 @@ Módulo privado del admin para presupuestar la venta de simuladores, registrar v
 alquiler, y comparar lo esperado con lo real. Carga manual, solo administrador, independiente de
 Finanzas y de los demás circuitos comerciales.
 
-**Estado (01/12/2026):** B0–B4 commiteados en local (rama `ventas-alquileres`) e integración con
-`origin/main` verificada (rama `integracion/ventas-alquileres`). **Publicación preparada, no
-ejecutada:** sin push, sin migrar y sin desplegar. Pasos: [publicacion.md](publicacion.md). Uso
-diario: [guia-de-uso.md](guia-de-uso.md).
+**Estado (01/12/2026): PUBLICADO.** SQL migrado en SIM WEB (25 de 25, huella `3151335…`) y app en
+Producción desde `92417d5`. Registro: [publicacion.md](publicacion.md). Uso diario:
+[guia-de-uso.md](guia-de-uso.md).
 
 ## Decisiones aprobadas
 
@@ -284,7 +283,7 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 | B1 | Acceso (menú, `ADMIN_ONLY` del middleware, layout, APIs con `requireAdmin`), catálogo, presupuestos (editor, estados, duplicar). Guía: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md) | Commit local `63b7cc5`; sin push ni migrar |
 | B2 | Eventos de alquiler: ficha, ingresos y costos (con corrección), finalizar, reabrir y anular, resumen y listado. Componentes compartidos para B3. Guía: [b2-alquileres.md](b2-alquileres.md) | Commit local `3c74414`; sin push ni migrar |
 | B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado. Guía: [b3-ventas.md](b3-ventas.md) | Commit local `8c4fc0f`; sin push ni migrar |
-| B4 | Revisión final, build de producción, QA en escritorio y 375 px, integración con `origin/main`, migración validada, guía de uso y publicación ([publicacion.md](publicacion.md), [guia-de-uso.md](guia-de-uso.md)) | Commits locales `010941f`, `6b7f76f`, `234da51` y el de esta documentación; publicación preparada, sin ejecutar |
+| B4 | Revisión final, build de producción, QA en escritorio y 375 px, integración con `origin/main`, migración validada, guía de uso y publicación ([publicacion.md](publicacion.md), [guia-de-uso.md](guia-de-uso.md)) | Publicado el 01/12/2026: `main` en `92417d5`, SQL migrado en SIM WEB ([publicacion.md](publicacion.md)) |
 
 ## Limitaciones conocidas
 

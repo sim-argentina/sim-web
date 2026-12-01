@@ -1,8 +1,37 @@
-# Ventas y alquileres — publicación (preparada, no ejecutada)
+# Ventas y alquileres — publicación
 
-**Estado (01/12/2026):** B0–B4 commiteados en local en la rama `ventas-alquileres`; integración con
-`origin/main` verificada en la rama `integracion/ventas-alquileres`. **Nada publicado:** sin push,
-sin merge a `main`, sin migrar y sin desplegar. Publicar requiere la autorización del owner.
+**Estado (01/12/2026): PUBLICADO.** SQL migrado en SIM WEB y app en Producción desde `92417d5`
+(`dpl_FjxjUYuDNLsYpwEz2mVvSjDkwYfz`). El registro está en
+[Publicación ejecutada](#publicación-ejecutada-01122026). Abajo quedan los pasos tal como se
+prepararon.
+
+## Publicación ejecutada (01/12/2026)
+
+Con la autorización explícita del owner. Horas en Argentina.
+
+| Paso | Resultado |
+|---|---|
+| `origin/main` | En `765b616`, contenido en la integración (`92417d5`): no hubo que rehacerla. |
+| Respaldo (00:14–00:38) | `respaldo-semanal.mjs` terminó en `OK: respaldo semanal completo`: volcado completo `SIM-volcado-2026-12-01.simbak` (136 tablas, 25.191 filas, 148 migraciones), copia en `G:\Mi unidad\SIM-respaldos\2026-12-01` con el md5 de Google igual al local y restauración de prueba sin red (136/136 tablas idénticas a Producción). |
+| Precontrol | Las 7 partes en 0, total `a0d854f5f6075c743f8a4cc76109b28e`; ningún objeto `va_*` en ningún esquema. Repetido justo antes de aplicar: 0. |
+| Migración | Los 11 tramos (`ventas_alquileres_01` … `_11`) por `apply_migration`, en orden y sin errores. Cada tramo era idéntico al validado en local; el archivo tenía md5 `a07a65bc00e44cf63be7942bc994039f`. Migraciones registradas: de 148 a 159. |
+| Verificación | `RESULTADO VA-B0 \| t \| 25 de 25` (T23 0 presupuestos, T24 0 operaciones, T25 0 correcciones). |
+| Huella | Las 7 partes iguales a la tabla del paso 3 y total 230 `3151335349ce4aad8aa471f76a1e8080`. |
+| App | `git push origin integracion/ventas-alquileres:main` a las 00:43: `765b616..92417d5`, avance rápido sin force. Deploy `dpl_FjxjUYuDNLsYpwEz2mVvSjDkwYfz`, READY a las 00:44. `get_deployment("simexperience.com.ar")` devuelve ese deploy y el commit `92417d5`. |
+
+**Comprobaciones en el dominio (solo lectura, sin crear datos):**
+- Sin sesión, las 10 páginas del módulo (listados, `nuevo` y fichas) redirigen (307) a
+  `/admin/login`.
+- Sin sesión, las 6 lecturas de la API (`GET`) y las 10 escrituras (`POST`/`PUT` sin cuerpo) dan
+  **401** `{"error":"No autenticado"}`. Con una cookie inventada, lo mismo. Antes del deploy, la API
+  daba 404.
+- Home, `/admin/login` y `/reservas` siguen en 200.
+- Las 7 tablas `va_*` quedaron con 0 filas después de las comprobaciones.
+
+**Sin cambios en esta publicación (siguen como estaban):**
+- `crmAuth.test` falla también en `origin/main` sin el módulo.
+- `eslint` del repo: 10 errores y 13 avisos en archivos ajenos.
+- El aviso de cookies tapa las barras fijas hasta responderlo.
 
 ## Qué se publica
 
