@@ -26,7 +26,16 @@ Con la autorización explícita del owner. Horas en Argentina.
   **401** `{"error":"No autenticado"}`. Con una cookie inventada, lo mismo. Antes del deploy, la API
   daba 404.
 - Home, `/admin/login` y `/reservas` siguen en 200.
+- Con la sesión de administrador del owner, en el navegador:
+  - «Ventas y alquileres» aparece en el menú, y `/admin/ventas-alquileres` lleva a Ventas;
+  - navegación por clics entre Ventas, Presupuestos, Catálogo y Alquileres, ida y vuelta;
+  - Ventas (0), Presupuestos («0 presupuestos»), Catálogo («Todavía no hay categorías») y Eventos de
+    alquiler (0, $ 0) cargan, y `GET` de `ventas`, `presupuestos`, `catalogo` y `alquileres` dan 200;
+  - sin errores en la consola; solo lecturas (no se tocó ningún botón de crear ni de guardar).
 - Las 7 tablas `va_*` quedaron con 0 filas después de las comprobaciones.
+- **Pendiente:** el bloqueo de staff en Producción, porque no había sesión de staff. En local está
+  comprobado (las páginas redirigen a `/admin/calendario` y las APIs dan 403); en Producción lo
+  aseguran el mismo `ADMIN_ONLY` del middleware, la guarda del layout y `soloAdmin` en cada API.
 
 **Sin cambios en esta publicación (siguen como estaban):**
 - `crmAuth.test` falla también en `origin/main` sin el módulo.
