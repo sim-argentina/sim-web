@@ -9,7 +9,8 @@ Producción desde `92417d5`. Registro: [publicacion.md](publicacion.md). Uso dia
 [guia-de-uso.md](guia-de-uso.md).
 
 **IVA, productos en dólares y cotización:** implementado y verificado en local (rama
-`ventas-iva-usd`, commit local), sin push, sin migrar ni publicar. Ver [iva-usd.md](iva-usd.md).
+`ventas-iva-usd`, commit local), sin push, sin migrar ni publicar. Ver [iva-usd.md](iva-usd.md) y la
+publicación preparada en [publicacion-iva-usd.md](publicacion-iva-usd.md).
 
 ## Decisiones aprobadas
 

@@ -2,8 +2,9 @@
 
 **Estado (01/12/2026):** implementado y verificado en local, con la revisión final (IVA fijo con
 cobros, migración por tramos segura si se interrumpe, recuperación compatible). Commit local en la
-rama `ventas-iva-usd`, desde `origin/main` `64e5f98`. **Sin push, sin migrar Producción y sin
-desplegar.**
+rama `ventas-iva-usd` (`7a1337b`), desde `origin/main` `64e5f98`. **Sin push, sin migrar
+Producción y sin desplegar.** Publicación preparada (candidato, orden, controles y recuperación):
+[publicacion-iva-usd.md](publicacion-iva-usd.md).
 
 Amplía la parte de **ventas**. Eventos de alquiler no cambia: sin IVA ni dólares. El módulo sigue
 independiente de Finanzas.
