@@ -99,14 +99,19 @@ export default function ListaPresupuestos() {
                     className="block rounded-3xl border border-white/10 bg-white/[0.02] p-4 transition hover:border-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-400">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="break-words text-base font-black">{p.referencia}</p>
+                        <p className="flex flex-wrap items-center gap-2 break-words text-base font-black">
+                          {p.referencia}
+                          {p.enDolares ? <Etiqueta tono="ambar">US$</Etiqueta> : null}
+                          {p.ivaVenta ? <Etiqueta tono="gris">+ IVA</Etiqueta> : null}
+                        </p>
                         <p className="text-sm text-white/60">{p.cliente ?? "Sin cliente"} · {fechaDia(p.fecha)} · {p.lineas === 1 ? "1 línea" : `${p.lineas} líneas`}</p>
                       </div>
                       <Etiqueta tono={tonoEstado(p.estado)}>{textoEstado(p.estado)}</Etiqueta>
                     </div>
-                    <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                    <dl className={`mt-3 grid gap-2 text-sm ${p.ivaVenta ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
                       <div><dt className="text-white/50">Costos</dt><dd className="font-semibold tabular-nums">{pesos(p.costoTotal)}</dd></div>
-                      <div><dt className="text-white/50">{p.precioFinal !== null ? "Precio final" : "Precio objetivo"}</dt><dd className="font-semibold tabular-nums">{pesos(p.precioTotal)}</dd></div>
+                      <div><dt className="text-white/50">{p.precioFinal !== null ? "Precio final" : "Precio objetivo"} (sin IVA)</dt><dd className="font-semibold tabular-nums">{pesos(p.precioTotal)}</dd></div>
+                      {p.ivaVenta ? <div><dt className="text-white/50">Total con IVA</dt><dd className="font-semibold tabular-nums">{pesos(p.totalCliente)}</dd></div> : null}
                       <div><dt className="text-white/50">Margen</dt><dd className={`font-semibold tabular-nums ${margen !== null && margen < 0 ? "text-red-300" : ""}`}>{formatoMargen(margen)}</dd></div>
                     </dl>
                   </Link>

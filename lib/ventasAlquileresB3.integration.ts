@@ -439,7 +439,7 @@ async function main() {
     ok(await http(R.alquileres.GET, "GET", "/api/admin/ventas-alquileres/alquileres"));
     ok(await http(R.presupuestos.GET, "GET", "/api/admin/ventas-alquileres/presupuestos"));
     const verificacion = sql(readFileSync("db/ventas-alquileres.verificacion.sql", "utf8")).split("\n").find((l) => l.startsWith("RESULTADO VA-B0"));
-    assert.ok(verificacion && /\|t\|25 de 25$/.test(verificacion), `verificación con los datos de B3: ${verificacion}`);
+    assert.ok(verificacion && /\|t\|34 de 34$/.test(verificacion), `verificación con los datos de B3: ${verificacion}`);
     console.log("OK — (8) independencia: Finanzas y el resto intactos; alquileres y presupuestos responden; verificación 25/25 con ventas vigentes y anuladas.");
   }
 

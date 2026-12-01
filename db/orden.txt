@@ -169,5 +169,15 @@ google-places-consumo.sql
 # lee las tablas; escribe por 8 RPC. Verificación: ventas-alquileres.verificacion.sql.
 ventas-alquileres.sql
 
+# ── 13n. Ventas y alquileres · IVA, productos en dólares y cotización ────────
+# Necesita ventas-alquileres.sql. Incremental e idempotente: moneda e IVA de compra en
+# catálogo y líneas, cotización del dólar (va_cotizaciones) e IVA de venta; conserva los
+# importes y datos existentes. Verificación: ventas-alquileres.verificacion.sql (34 controles).
+# En Producción, por el MCP en 11 tramos (scripts/ventas-alquileres/partir-sql.mjs), en orden.
+# Operación (no son migraciones): ventas-alquileres-iva-usd.datos.sql y
+# ventas-alquileres-iva-usd.vuelta-atras.sql (solo lectura), ventas-alquileres.pausa.sql y
+# ventas-alquileres.reanudar.sql (solo permisos).
+ventas-alquileres-iva-usd.sql
+
 # ── 14. Fixtures de la base de pruebas (configuración, cero datos de negocio) ──
 fixtures-pruebas.sql

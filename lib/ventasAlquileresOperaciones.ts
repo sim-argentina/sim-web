@@ -5,10 +5,11 @@
 // definición que usa la base.
 
 import {
-  PRESETS_PERIODO, TEXTO_ESTADO, cifrasOperacion, esFechaValida, rangoPeriodo, resumir,
+  PRESETS_PERIODO, TEXTO_ESTADO, cifrasOperacion, desgloseCobros, esFechaValida, rangoPeriodo, resumir,
   type Centavos, type CifrasOperacion, type EstadoOperacion, type Periodo, type PresetPeriodo, type Resumen, type TipoMovimiento, type TipoOperacion,
 } from "@/lib/ventasAlquileres";
 import { mensajeError } from "@/lib/ventasAlquileresB1";
+import type { CotizacionDto } from "@/lib/ventasAlquileresCotizacion";
 
 // ── Formas de los datos (importes en centavos) ─────────────────────────────
 export type MovimientoDto = {
@@ -22,7 +23,12 @@ export type AjusteDto = { id: string; anterior: Centavos; nuevo: Centavos; motiv
 
 type OperacionBase = {
   id: string; tipo: TipoOperacion; nombre: string; cliente: string | null; fecha: string;
+  /** Venta: la venta SIN IVA. Alquiler: lo acordado. */
   importeAcordado: Centavos;
+  /** Solo ventas: «Agregar IVA a la venta». Los cobros van contra el total con IVA (cifras.totalCliente). */
+  ivaVenta: boolean;
+  /** Venta: copia del presupuesto AL VENDER: el IVA de compra contenido en los costos estimados y la cotización usada (null sin dólares). */
+  ivaCompraEstimado: Centavos; cotizacionUsd: Centavos | null;
   /** null = sin estimación (en alquileres es opcional); 0 = se estimó en $ 0. */
   costoEstimado: Centavos | null;
   presupuestoId: string | null;
@@ -34,7 +40,7 @@ type OperacionBase = {
   /** Las cifras con la definición única (cifrasOperacion), calculadas en el servidor. */
   cifras: CifrasOperacion;
 };
-export type OperacionDto = OperacionBase & { notas: string | null; movimientos: MovimientoDto[]; ajustes: AjusteDto[] };
+export type OperacionDto = OperacionBase & { notas: string | null; movimientos: MovimientoDto[]; ajustes: AjusteDto[]; cotizacion: CotizacionDto | null };
 export type OperacionFilaDto = OperacionBase & { movimientosVigentes: number };
 
 /** Una venta de un presupuesto (la vigente y las anuladas), para enlazar desde el editor. */
@@ -48,17 +54,31 @@ export type MovimientoInicial = { fecha: string; concepto: string; importe: Cent
  * sin movimientos (ganancia esperada contra los costos estimados y diferencia respecto del precio
  * objetivo), con la misma definición que la ficha.
  */
-export function previaVenta(p: { costoTotal: Centavos; precioObjetivo: Centavos }, acordado: Centavos): CifrasOperacion {
-  return cifrasOperacion({ importeAcordado: acordado, costoEstimado: p.costoTotal, precioObjetivo: p.precioObjetivo, estado: "en_curso", movimientos: [] });
+export function previaVenta(p: { costoTotal: Centavos; precioObjetivo: Centavos }, acordado: Centavos, ivaVenta = false): CifrasOperacion {
+  return cifrasOperacion({ importeAcordado: acordado, ivaVenta, costoEstimado: p.costoTotal, precioObjetivo: p.precioObjetivo, estado: "en_curso", movimientos: [] });
 }
 
 /** Cifras de una operación a partir de sus movimientos (los anulados no suman). */
-export function cifrasDe(op: { importeAcordado: Centavos; costoEstimado: Centavos | null; precioObjetivo: Centavos | null; estado: EstadoOperacion },
+export function cifrasDe(op: { importeAcordado: Centavos; ivaVenta?: boolean; costoEstimado: Centavos | null; precioObjetivo: Centavos | null; estado: EstadoOperacion },
   movimientos: ReadonlyArray<{ tipo: TipoMovimiento; importe: Centavos; anuladoEn: string | null }>): CifrasOperacion {
   return cifrasOperacion({
-    importeAcordado: op.importeAcordado, costoEstimado: op.costoEstimado, precioObjetivo: op.precioObjetivo, estado: op.estado,
+    importeAcordado: op.importeAcordado, ivaVenta: op.ivaVenta ?? false, costoEstimado: op.costoEstimado, precioObjetivo: op.precioObjetivo, estado: op.estado,
     movimientos: movimientos.map((m) => ({ tipo: m.tipo, importe: m.importe, anulado: m.anuladoEn !== null })),
   });
+}
+
+/**
+ * Cada cobro VIGENTE con su parte de venta sin IVA y de IVA, en el orden en que se cobró (fecha y
+ * alta). La parte de IVA es proporcional y se redondea sobre lo acumulado: la suma da cifras.cobradoIva
+ * y, con todo cobrado, exactamente el IVA de venta. Sin IVA, todo es venta.
+ * No es un registro histórico: se calcula con el total ACTUAL de la venta, así que un ajuste del
+ * importe acordado lo recalcula (los importes cobrados no cambian; el IVA de venta no puede cambiar
+ * con cobros vigentes).
+ */
+export function desgloseDeCobros(op: { movimientos: ReadonlyArray<MovimientoDto>; cifras: Pick<CifrasOperacion, "totalCliente" | "ivaVenta"> }) {
+  const vigentes = op.movimientos.filter((m) => m.tipo === "ingreso" && !m.anuladoEn)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creadoEn.localeCompare(b.creadoEn) || a.id.localeCompare(b.id));
+  return desgloseCobros(vigentes, op.cifras.totalCliente, op.cifras.ivaVenta);
 }
 
 /**

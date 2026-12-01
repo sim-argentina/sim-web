@@ -26,7 +26,8 @@ async function main() {
     assert.equal(B.mensajeError("datos_invalidos:ingresos[1].otro"), "Cobro 1: revisá los datos.");
     assert.match(B.mensajeError("presupuesto_no_vendible"), /ya no se puede vender/);
     assert.match(B.mensajeError("presupuesto_incompleto"), /venderlo hace falta cargar al menos un costo/);
-    assert.match(B.mensajeError("cobro_supera_acordado"), /superan el importe acordado/);
+    // Desde IVA y dólares, los cobros van contra el total al cliente (acordado sin IVA + IVA de venta).
+    assert.match(B.mensajeError("cobro_supera_acordado"), /superan el total a cobrar/);
     assert.equal(O.mensajeOperacion("operacion_finalizada", "venta"), "La venta está finalizada: para cambiar sus datos o sus costos, primero reabrila.");
     // Los movimientos iniciales se validan con estos nombres en la base.
     assert.match(cuerpo("va_movimientos_alta"), /raise exception 'datos_invalidos:%\[%\]\.fecha', p_etiqueta, i/);
@@ -61,7 +62,7 @@ async function main() {
     const fila = (o: { acordado: number; estimado: number; objetivo: number; estado: "en_curso" | "finalizada"; anulada?: boolean; movs: ReturnType<typeof mov>[] }) => {
       const base = { importeAcordado: P(o.acordado), costoEstimado: P(o.estimado), precioObjetivo: P(o.objetivo), estado: o.estado };
       return {
-        id: `v${++k}`, tipo: "venta" as const, nombre: `Venta ${k}`, cliente: null, fecha: "2026-12-05", ...base, presupuestoId: `p${k}`, precioFinal: null, margenObjetivoBp: 1500,
+        id: `v${++k}`, tipo: "venta" as const, nombre: `Venta ${k}`, cliente: null, fecha: "2026-12-05", ...base, presupuestoId: `p${k}`, precioFinal: null, margenObjetivoBp: 1500, ivaVenta: false, ivaCompraEstimado: 0, cotizacionUsd: null,
         lugar: null, simuladores: null, finalizadaEn: null, anuladaEn: o.anulada ? "2026-12-06T12:00:00Z" : null, anuladaMotivo: o.anulada ? "x" : null,
         version: 1, creadoEn: "2026-12-05T12:00:00Z", actualizadoEn: "2026-12-05T12:00:00Z", cifras: O.cifrasDe(base, o.movs),
         movimientosVigentes: o.movs.filter((m) => !m.anuladoEn).length,

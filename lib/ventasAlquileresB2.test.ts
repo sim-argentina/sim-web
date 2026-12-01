@@ -127,7 +127,7 @@ async function main() {
     const fila = (fecha: string, o: { acordado: number; estimado: number | null; estado: "en_curso" | "finalizada"; anulada?: boolean; movs: ReturnType<typeof mov>[] }) => {
       const base = { importeAcordado: P(o.acordado), costoEstimado: o.estimado === null ? null : P(o.estimado), precioObjetivo: null, estado: o.estado };
       return {
-        id: `op${++k}`, tipo: "alquiler" as const, nombre: `Evento ${k}`, cliente: null, fecha, ...base, presupuestoId: null, precioFinal: null, margenObjetivoBp: null, lugar: null, simuladores: 2,
+        id: `op${++k}`, tipo: "alquiler" as const, nombre: `Evento ${k}`, cliente: null, fecha, ...base, presupuestoId: null, precioFinal: null, margenObjetivoBp: null, lugar: null, simuladores: 2, ivaVenta: false, ivaCompraEstimado: 0, cotizacionUsd: null,
         finalizadaEn: o.estado === "finalizada" ? "2026-12-31T12:00:00Z" : null, anuladaEn: o.anulada ? "2026-11-30T12:00:00Z" : null,
         anuladaMotivo: o.anulada ? "canceló" : null, version: 1, creadoEn: "2026-11-30T12:00:00Z", actualizadoEn: "2026-11-30T12:00:00Z",
         cifras: O.cifrasDe(base, o.movs), movimientosVigentes: o.movs.filter((m) => !m.anuladoEn).length,
@@ -254,7 +254,8 @@ async function main() {
   {
     const mod = leer("lib/ventasAlquileresOperaciones.ts");
     const imports = [...mod.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ["@/lib/ventasAlquileres", "@/lib/ventasAlquileresB1"], "solo el cálculo y los mensajes del módulo");
+    assert.deepEqual([...new Set(imports)].sort(), ["@/lib/ventasAlquileres", "@/lib/ventasAlquileresB1", "@/lib/ventasAlquileresCotizacion"],
+      "solo el cálculo, los mensajes y (por tipo) la cotización del módulo");
     assert.ok(existsSync("lib/ventasAlquileresB2.integration.ts"), "la integración de B2 existe");
   }
   console.log("OK — (7) aislamiento: el módulo de operaciones solo usa el cálculo y los mensajes de Ventas y alquileres.");

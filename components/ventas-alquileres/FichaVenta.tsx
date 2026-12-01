@@ -3,8 +3,9 @@
 // Ficha de una venta de simuladores (B3). Reutiliza las piezas de B2: cifras (con las referencias
 // del presupuesto copiadas al vender), cobros y costos (registrar, anular, corregir), cambios del
 // importe y estado (finalizar con saldo, reabrir antes de tocar costos, anular). Los datos que se
-// editan son los de la venta (nombre, cliente, fecha de venta, importe acordado y notas); las
-// referencias del presupuesto no se editan. La venta se registra desde su presupuesto.
+// editan son los de la venta (nombre, cliente, fecha de venta, importe acordado SIN IVA, «Agregar IVA a
+// la venta» y notas); las referencias del presupuesto (y su cotización del dólar) no se editan. La venta se registra desde su presupuesto.
+// Con cobros vigentes, «Agregar IVA a la venta» queda fijo (iva_con_cobros en la base); el importe se sigue ajustando.
 // Anular la venta conserva todo su historial; su presupuesto vuelve a enviado (o a borrador) y se
 // puede volver a vender, sin tocar lo que guardó esta venta.
 
@@ -12,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Aviso, Boton, Cargando, Dialogo, Etiqueta, cx } from "@/app/admin/(panel)/interacciones/ui";
 import { hoyEnSim } from "@/lib/agenda";
-import { ROTULOS, esFechaValida, formatoPesos, leerImporte, textoImporte } from "@/lib/ventasAlquileres";
+import { IMPORTE_MAXIMO, ROTULOS, esFechaValida, formatoPesos, ivaDeVenta, leerImporte, textoImporte } from "@/lib/ventasAlquileres";
 import { diaDeInstante, fechaDia, pesos, textoEditable } from "@/lib/ventasAlquileresB1";
 import {
   estadoVisible, mensajeOperacion, permisosOperacion, textoEstadoOperacion, tonoEstadoOperacion, type OperacionDto,
@@ -21,29 +22,37 @@ import { enviar, pedir } from "./api";
 import { AjustesImporte, CifrasOperacion } from "./CifrasOperacion";
 import { EstadoOperacion } from "./EstadoOperacion";
 import { MovimientosOperacion } from "./MovimientosOperacion";
-import { CampoImporte, CampoTexto, INPUT, NotaImportes, Seccion } from "./ui";
+import { CampoImporte, CampoTexto, Casilla, Cifra, INPUT, NotaImportes, Seccion } from "./ui";
 
-type Form = { nombre: string; cliente: string; fecha: string; importe: string; notas: string; motivoAjuste: string };
+type Form = { nombre: string; cliente: string; fecha: string; importe: string; conIva: boolean; notas: string; motivoAjuste: string };
 const formDe = (op: OperacionDto): Form => ({
-  nombre: op.nombre, cliente: op.cliente ?? "", fecha: op.fecha, importe: textoEditable(op.importeAcordado), notas: op.notas ?? "", motivoAjuste: "",
+  nombre: op.nombre, cliente: op.cliente ?? "", fecha: op.fecha, importe: textoEditable(op.importeAcordado), conIva: op.ivaVenta, notas: op.notas ?? "", motivoAjuste: "",
 });
 /** Comparable para saber si hay cambios sin guardar. El motivo no cuenta: solo acompaña un cambio de importe. */
-const huella = (f: Form) => JSON.stringify([f.nombre.trim(), f.cliente.trim(), f.fecha, leerImporte(f.importe) ?? f.importe, f.notas.trim()]);
+const huella = (f: Form) => JSON.stringify([f.nombre.trim(), f.cliente.trim(), f.fecha, leerImporte(f.importe) ?? f.importe, f.conIva, f.notas.trim()]);
+
+/** Cobros vigentes: con alguno, el IVA de venta queda fijo (la base lo rechaza con iva_con_cobros). */
+const cobrosVigentes = (op: OperacionDto) => op.movimientos.filter((m) => m.tipo === "ingreso" && !m.anuladoEn).length;
+const IVA_FIJO = "La venta ya tiene cobros: el IVA no se puede agregar ni quitar, porque los cobros se registraron contra este total. Si está mal, anulá los cobros (quedan en el historial), cambiá el IVA y volvé a registrarlos.";
 
 type Errores = Partial<Record<keyof Form, string>>;
 function analizar(f: Form, op: OperacionDto, hoy: string): { errores: Errores; datos: Record<string, unknown> | null; importe: number | null } {
   const e: Errores = {};
+  if (f.conIva !== op.ivaVenta && cobrosVigentes(op) > 0) e.conIva = IVA_FIJO;
   if (!f.nombre.trim()) e.nombre = "Falta el nombre de la venta.";
   if (!esFechaValida(f.fecha) || f.fecha > hoy || f.fecha < "2000-01-01") e.fecha = "Elegí una fecha de hoy o anterior.";
   const importe = leerImporte(f.importe);
+  const total = importe !== null && importe > 0 ? importe + (f.conIva ? ivaDeVenta(importe) : 0) : null;
   if (importe === null || importe <= 0) e.importe = f.importe.trim() ? "Escribí un importe mayor que $ 0." : "Falta el importe acordado.";
-  else if (importe < op.cifras.cobrado) e.importe = `No puede quedar por debajo de lo ya cobrado (${formatoPesos(op.cifras.cobrado)}). Anulá o corregí antes algún cobro.`;
-  else if (importe < op.importeAcordado && !f.motivoAjuste.trim()) e.motivoAjuste = "Para bajar el importe acordado escribí el motivo: el descuento o ajuste real.";
+  else if (total !== null && total > IMPORTE_MAXIMO) e.importe = "Con el IVA, el total supera el máximo admitido.";
+  else if (total !== null && total < op.cifras.cobrado) {
+    e.importe = `El total a cobrar (${formatoPesos(total)}) no puede quedar por debajo de lo ya cobrado (${formatoPesos(op.cifras.cobrado)}). Anulá o corregí antes algún cobro.`;
+  } else if (importe < op.importeAcordado && !f.motivoAjuste.trim()) e.motivoAjuste = "Para bajar el importe acordado escribí el motivo: el descuento o ajuste real.";
   if (Object.keys(e).length || importe === null) return { errores: e, datos: null, importe };
   return {
     errores: e, importe,
     datos: {
-      nombre: f.nombre.trim(), cliente: f.cliente.trim() || null, fecha: f.fecha, importe_acordado: textoImporte(importe), notas: f.notas.trim() || null,
+      nombre: f.nombre.trim(), cliente: f.cliente.trim() || null, fecha: f.fecha, importe_acordado: textoImporte(importe), iva_venta: f.conIva, notas: f.notas.trim() || null,
       ...(importe !== op.importeAcordado ? { motivo_ajuste: f.motivoAjuste.trim() || null } : {}),
     },
   };
@@ -148,6 +157,9 @@ export default function FichaVenta({ id }: { id: string }) {
   const importeNuevo = analisis.importe;
   const baja = importeNuevo !== null && importeNuevo > 0 && importeNuevo < op.importeAcordado;
   const sube = importeNuevo !== null && importeNuevo > op.importeAcordado;
+  const conCobros = cobrosVigentes(op) > 0;
+  // Fija con cobros; si el formulario ya traía otro valor (un cobro llegó con cambios sin guardar), se deja volver atrás.
+  const ivaFijo = conCobros && form.conIva === op.ivaVenta;
 
   return (
     <div className="space-y-4">
@@ -185,9 +197,22 @@ export default function FichaVenta({ id }: { id: string }) {
           <CampoTexto etiqueta="Cliente (opcional)" valor={form.cliente} onCambio={(v) => set({ cliente: v })} max={120} />
           <CampoTexto etiqueta="Fecha de venta" obligatorio tipo="date" valor={form.fecha} onCambio={(v) => set({ fecha: v })} error={err("fecha")}
             desde="2000-01-01" hasta={hoy} ayuda="Hoy o antes. Elige en qué período cuenta la venta." />
-          <CampoImporte etiqueta={`${ROTULOS.importeAcordado} ($)`} obligatorio valor={form.importe} onCambio={(v) => set({ importe: v })}
+          <CampoImporte etiqueta={`${ROTULOS.importeAcordado} SIN IVA ($)`} obligatorio valor={form.importe} onCambio={(v) => set({ importe: v })}
             error={err("importe") ?? (form.importe.trim() ? analisis.errores.importe ?? null : null)}
-            ayuda={op.cifras.cobrado > 0 ? `Ya cobrado: ${pesos(op.cifras.cobrado)}.` : "El precio objetivo y el precio final del presupuesto no cambian."} />
+            ayuda={op.cifras.cobrado > 0
+              ? `Ya cobrado${op.ivaVenta ? " (con IVA)" : ""}: ${pesos(op.cifras.cobrado)}. Si cambiás el importe, los cobros no cambian: cambian ${op.ivaVenta ? "el IVA, el total y el pendiente" : "el total y el pendiente"}.`
+              : "La base de la ganancia. El precio objetivo y el precio final del presupuesto no cambian."} />
+          <div className="rounded-2xl border border-white/10 bg-black/30 p-3">
+            <Casilla etiqueta={ROTULOS.agregarIvaVenta} marcada={form.conIva} onCambio={(v) => set({ conIva: v })} deshabilitada={ivaFijo}
+              ayuda={ivaFijo ? `${op.ivaVenta ? "Con IVA" : "Sin IVA"}, fijo. ${IVA_FIJO}` : "Agregarlo o quitarlo cambia el total a cobrar, no la venta sin IVA ni la ganancia. Con el primer cobro queda fijo."} />
+            {analisis.errores.conIva ? <p role="alert" className="mt-1 text-xs font-semibold text-red-300">{analisis.errores.conIva}</p> : null}
+            {analisis.importe !== null && analisis.importe > 0 ? (
+              <dl className="divide-y divide-white/5">
+                <Cifra etiqueta={`${ROTULOS.ivaVenta} (21 %)`} valor={form.conIva ? pesos(ivaDeVenta(analisis.importe)) : "No se agrega"} />
+                <Cifra etiqueta={ROTULOS.totalCliente} valor={pesos(analisis.importe + (form.conIva ? ivaDeVenta(analisis.importe) : 0))} fuerte />
+              </dl>
+            ) : null}
+          </div>
           {baja || sube ? (
             <CampoTexto etiqueta={baja ? "Motivo de la baja del importe" : "Motivo de la suba (opcional)"} obligatorio={!!baja} valor={form.motivoAjuste}
               onCambio={(v) => set({ motivoAjuste: v })} max={300} error={err("motivoAjuste")}

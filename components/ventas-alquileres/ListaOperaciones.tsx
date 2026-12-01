@@ -182,8 +182,9 @@ function Fila({ f, ruta }: { f: OperacionFilaDto; ruta: string }) {
           </div>
           <Etiqueta tono={tonoEstadoOperacion(e)}>{textoEstadoOperacion(f.tipo, e)}</Etiqueta>
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
-          {dato("Acordado", pesos(c.acordado))}
+        <dl className={cx("mt-3 grid grid-cols-2 gap-2 text-sm", f.tipo === "venta" && c.ivaVenta > 0 ? "sm:grid-cols-6" : "sm:grid-cols-5")}>
+          {dato(f.tipo === "venta" ? "Sin IVA" : "Acordado", pesos(c.acordado))}
+          {f.tipo === "venta" && c.ivaVenta > 0 ? dato("Total con IVA", pesos(c.totalCliente)) : null}
           {dato("Cobrado", pesos(c.cobrado))}
           {dato("Pendiente", pesos(c.pendiente), c.pendiente > 0 && !anulado ? "text-amber-200" : undefined)}
           {dato("Costos reales", pesos(c.costosReales))}

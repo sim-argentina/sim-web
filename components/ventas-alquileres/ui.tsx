@@ -5,7 +5,7 @@
 
 import { useId, type ReactNode } from "react";
 import { Info } from "lucide-react";
-import { leerImporte, NOTA_IMPORTES } from "@/lib/ventasAlquileres";
+import { leerImporte, NOTA_IMPORTES, type Moneda } from "@/lib/ventasAlquileres";
 import { cx } from "@/app/admin/(panel)/interacciones/ui";
 
 export const INPUT =
@@ -48,6 +48,41 @@ export function CampoImporte(p: Omit<Parameters<typeof CampoTexto>[0], "modo" | 
   const error = p.error ?? (p.valor.trim() && leerImporte(p.valor) === null ? "Escribí un importe válido, por ejemplo 150.000 o 150.000,50." : null)
     ?? (!permitirVacio && !p.valor.trim() ? "Falta el importe." : null);
   return <CampoTexto {...resto} modo="decimal" max={18} placeholder={p.placeholder ?? "0"} error={error} />;
+}
+
+/** Casilla con su texto y una ayuda (por ejemplo «Agregar IVA (+21 %)»). */
+export function Casilla({ etiqueta, marcada, onCambio, ayuda, deshabilitada }: {
+  etiqueta: string; marcada: boolean; onCambio: (v: boolean) => void; ayuda?: ReactNode; deshabilitada?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold text-white/85">
+        <input id={id} type="checkbox" checked={marcada} onChange={(e) => onCambio(e.target.checked)} disabled={deshabilitada}
+          className="h-5 w-5 shrink-0 accent-red-600" aria-describedby={ayuda ? `${id}-ayuda` : undefined} />
+        {etiqueta}
+      </label>
+      {ayuda ? <p id={`${id}-ayuda`} className="text-xs text-white/50">{ayuda}</p> : null}
+    </div>
+  );
+}
+
+/** Pesos o dólares. */
+export function SelectorMoneda({ valor, onCambio, etiqueta = "Moneda" }: { valor: Moneda; onCambio: (m: Moneda) => void; etiqueta?: string }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-semibold text-white/80">{etiqueta}</p>
+      <div role="radiogroup" aria-label={etiqueta} className="flex gap-2">
+        {([["ARS", "Pesos ($)"], ["USD", "Dólares (US$)"]] as const).map(([m, texto]) => (
+          <button key={m} type="button" role="radio" aria-checked={valor === m} onClick={() => onCambio(m)}
+            className={cx("min-h-11 flex-1 rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50",
+              valor === m ? "border-red-500 bg-red-600 text-white" : "border-white/15 bg-black/40 text-white/80 hover:border-white/40")}>
+            {texto}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /** Fila de cifra: etiqueta a la izquierda, valor a la derecha. */

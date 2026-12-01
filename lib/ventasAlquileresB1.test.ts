@@ -140,10 +140,10 @@ async function main() {
 
     const rutas = walk("app/api/admin/ventas-alquileres").filter((p) => p.endsWith("/route.ts"));
     assert.deepEqual(rutas.map((p) => p.replace("app/api/admin/ventas-alquileres/", "")).sort(),
-      ["alquileres/route.ts", "catalogo/route.ts", "movimientos/[id]/route.ts", "operaciones/[id]/estado/route.ts", "operaciones/[id]/movimientos/route.ts",
+      ["alquileres/route.ts", "catalogo/route.ts", "cotizacion/route.ts", "movimientos/[id]/route.ts", "operaciones/[id]/estado/route.ts", "operaciones/[id]/movimientos/route.ts",
         "operaciones/[id]/route.ts", "presupuestos/[id]/estado/route.ts", "presupuestos/[id]/route.ts", "presupuestos/[id]/venta/route.ts", "presupuestos/route.ts",
         "ventas/route.ts"],
-      "rutas de B1, B2 y B3");
+      "rutas de B1, B2, B3 y la cotización del dólar (IVA y dólares)");
     for (const p of rutas) {
       const src = leer(p);
       const metodos = [...src.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\(/g)].map((m) => m[1]);

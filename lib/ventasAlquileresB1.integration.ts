@@ -308,7 +308,7 @@ async function main() {
   // ── 6) Independencia ──────────────────────────────────────────────────
   assert.equal(huellaAjena(), huellaAntes, "ninguna tabla fuera de va_* cambió");
   const verificacion = sql((await import("node:fs")).readFileSync("db/ventas-alquileres.verificacion.sql", "utf8")).split("\n").find((l) => l.startsWith("RESULTADO VA-B0"));
-  assert.ok(verificacion && /\|t\|25 de 25$/.test(verificacion), `verificación con los datos de B1: ${verificacion}`);
+  assert.ok(verificacion && /\|t\|34 de 34$/.test(verificacion), `verificación con los datos de B1: ${verificacion}`);
   console.log("OK — (6) independencia: Finanzas y el resto intactos; verificación 25/25 con los datos de la suite.");
 
   limpiar();

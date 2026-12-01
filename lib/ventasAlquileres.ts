@@ -13,8 +13,11 @@
 //
 // Independiente de Finanzas y de los demás circuitos comerciales: este archivo no
 // importa nada y nada de esto lee ni escribe fin_*, crm_*, colectivo_* ni empresa_*.
-// Los importes se toman tal como se cargan: no se calculan ni discriminan impuestos.
-// Definiciones: docs/ventas-alquileres/diseno.md.
+// Los importes se toman tal como se cargan. El único impuesto que se calcula es el 21 % de
+// IVA donde se marca «Agregar IVA» (de compra, que integra el costo, o de venta, aparte del
+// precio sin IVA); no es una liquidación impositiva. Los productos pueden estar en dólares:
+// se pasan a pesos con la cotización guardada en cada presupuesto.
+// Definiciones: docs/ventas-alquileres/diseno.md y docs/ventas-alquileres/iva-usd.md.
 
 export type Centavos = number;
 
@@ -30,9 +33,17 @@ export const SIMULADORES_MAXIMOS = 50;
 /** Ingresos o costos que se pueden cargar juntos al registrar una venta. */
 export const MOVIMIENTOS_POR_CARGA = 50;
 
-/** Indicación única para formularios y fichas: el módulo no calcula impuestos. */
+/** IVA de compra y de venta: 21 %. */
+export const IVA_PORCENTAJE = 21;
+/** Una cotización consultada hace más de esto solo se usa en un presupuesto con confirmación (la misma regla que la base). */
+export const VIGENCIA_COTIZACION_MINUTOS = 15;
+/** Rango de cotización del dólar que se acepta como lectura válida (pesos por dólar; el mismo que la base). */
+export const COTIZACION_MINIMA: Centavos = 10_000;
+export const COTIZACION_MAXIMA: Centavos = 10_000_000;
+
+/** Indicación única para formularios y fichas: qué hace el módulo con los impuestos. */
 export const NOTA_IMPORTES =
-  "Importes tal como los cargás: no se calculan ni discriminan impuestos. Usá el mismo criterio para costos y precios.";
+  "Importes tal como los cargás. Solo se suma el 21 % de IVA donde marcás «Agregar IVA»: es una referencia para presupuestar y cobrar, no una liquidación de impuestos.";
 
 const MAX = BigInt(IMPORTE_MAXIMO);
 const SEGURO = BigInt(Number.MAX_SAFE_INTEGER);
@@ -54,7 +65,7 @@ const esCentavos = (v: unknown, minimo = 0): v is number =>
  * ("150000.5"). Hasta 10 cifras enteras, como la base. Sin signo: nunca negativo.
  */
 export function leerImporte(texto: string): Centavos | null {
-  const t = String(texto ?? "").replace(/\$|ars|\s/gi, "");
+  const t = String(texto ?? "").replace(/u\$s|us\$|usd|\$|ars|\s/gi, "");
   if (!t) return null;
   let entero: string;
   let dec = "";
@@ -137,6 +148,16 @@ export function formatoMargen(decimas: number | null): string {
   return `${decimas < 0 ? "−" : ""}${F_ENTERO.format(Math.trunc(a / 10))},${a % 10} %`;
 }
 
+const F_DOLARES = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const F_DOLARES_CENTAVOS = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** "US$ 1.210" (o "US$ 1.210,50"). */
+export function formatoDolares(c: Centavos | null): string {
+  if (c === null) return "—";
+  return `${c < 0 ? "−" : ""}US$ ${(c % 100 === 0 ? F_DOLARES : F_DOLARES_CENTAVOS).format(Math.abs(c) / 100)}`;
+}
+/** Un importe en su moneda. */
+export const formatoMoneda = (c: Centavos | null, moneda: Moneda) => (moneda === "USD" ? formatoDolares(c) : formatoPesos(c));
+
 /** Diferencia en décimas de punto → "−2,4 puntos". */
 export function formatoPuntos(decimas: number | null): string {
   if (decimas === null) return "—";
@@ -149,6 +170,103 @@ export function formatoPuntos(decimas: number | null): string {
 /** n / d redondeado al entero más cercano; las mitades se alejan del cero. d > 0. */
 function dividirRedondeado(n: bigint, d: bigint): bigint {
   return n >= 0n ? (2n * n + d) / (2n * d) : -((-2n * n + d) / (2n * d));
+}
+
+// ── IVA y dólares (la misma definición que va_con_iva_compra, va_a_pesos, va_iva_venta y va_cobro_iva) ──
+export type Moneda = "ARS" | "USD";
+export const esMoneda = (v: unknown): v is Moneda => v === "ARS" || v === "USD";
+
+/** Costo en la moneda del producto: la base, o base + 21 % de IVA de compra (al centavo, mitades hacia arriba). */
+export function conIvaCompra(base: Centavos, iva: boolean): Centavos {
+  if (!Number.isSafeInteger(base) || base < 0) throw new RangeError("Importe base inválido.");
+  return iva ? aNumero(dividirRedondeado(BigInt(base) * 121n, 100n)) : base;
+}
+
+/** Dólares a pesos con una cotización (pesos por dólar, en centavos), al centavo. */
+export function aPesos(dolares: Centavos, cotizacion: Centavos): Centavos {
+  if (!Number.isSafeInteger(dolares) || dolares < 0) throw new RangeError("Importe en dólares inválido.");
+  if (!Number.isSafeInteger(cotizacion) || cotizacion <= 0) throw new RangeError("Cotización inválida.");
+  return aNumero(dividirRedondeado(BigInt(dolares) * BigInt(cotizacion), 100n));
+}
+
+/** IVA de venta: 21 % del precio de venta sin IVA, al centavo. */
+export function ivaDeVenta(precioSinIva: Centavos): Centavos {
+  if (!Number.isSafeInteger(precioSinIva) || precioSinIva < 0) throw new RangeError("Precio inválido.");
+  return aNumero(dividirRedondeado(BigInt(precioSinIva) * BigInt(IVA_PORCENTAJE), 100n));
+}
+
+/**
+ * Parte de IVA de lo cobrado: IVA × cobrado / total, redondeada al centavo SOBRE LO ACUMULADO.
+ * Con todo cobrado da exactamente el IVA; sin IVA, 0.
+ */
+export function cobroIva(cobrado: Centavos, total: Centavos, iva: Centavos): Centavos {
+  if (total <= 0 || iva <= 0 || cobrado <= 0) return 0;
+  return aNumero(dividirRedondeado(BigInt(cobrado) * BigInt(iva), BigInt(total)));
+}
+
+/**
+ * Desglose de cada cobro en base e IVA, en el orden en que se cobró: la parte de IVA de cada uno es
+ * la diferencia entre lo acumulado con él y sin él. Así la suma da cobroIva del total cobrado (y,
+ * con todo cobrado, exactamente el IVA), aunque haya anulaciones o correcciones en el medio.
+ */
+export function desgloseCobros<T extends { importe: Centavos }>(cobros: readonly T[], total: Centavos, iva: Centavos): Array<T & { base: Centavos; iva: Centavos }> {
+  let acumulado = 0;
+  let ivaAcumulado = 0;
+  return cobros.map((c) => {
+    acumulado += c.importe;
+    const ivaHasta = cobroIva(acumulado, total, iva);
+    const parte = ivaHasta - ivaAcumulado;
+    ivaAcumulado = ivaHasta;
+    return { ...c, base: c.importe - parte, iva: parte };
+  });
+}
+
+/** Una línea del presupuesto en su moneda: cantidad, importe base unitario y si agrega el 21 % de IVA de compra. */
+export type LineaPresupuesto = { cantidad: number; moneda: Moneda; importeBase: Centavos; ivaCompra: boolean };
+export type LineaEnPesos = {
+  /** Costo unitario en la moneda de la línea (base + IVA si corresponde). */
+  costoMoneda: Centavos;
+  /** Costo unitario en pesos (el que suma a los costos del presupuesto). */
+  costoUnitario: Centavos;
+  /** Base unitaria en pesos y la parte de IVA de compra (costoUnitario − basePesos). */
+  basePesos: Centavos;
+  ivaCompraUnitario: Centavos;
+};
+
+/**
+ * Las líneas en pesos con la cotización del presupuesto (la misma regla y los mismos códigos de
+ * error que va_presupuesto_guardar): primero los importes de cada línea, después la cotización
+ * (sin ella, una línea en dólares no se puede calcular: «cotizacion_requerida») y por último la
+ * conversión, cada unidad al centavo.
+ */
+export function lineasEnPesos(lineas: readonly LineaPresupuesto[], cotizacion: Centavos | null):
+  Resultado<{ lineas: LineaEnPesos[]; ivaCompra: Centavos; hayDolares: boolean; costoDolares: Centavos }> {
+  const mal = (error: string) => ({ ok: false as const, error });
+  if (!Array.isArray(lineas) || lineas.length > LINEAS_MAXIMAS) return mal("datos_invalidos:items");
+  let hayDolares = false;
+  for (const [i, l] of lineas.entries()) {
+    if (!Number.isInteger(l?.cantidad) || l.cantidad < 1 || l.cantidad > CANTIDAD_MAXIMA) return mal(`datos_invalidos:items[${i + 1}].cantidad`);
+    if (!esMoneda(l.moneda)) return mal(`datos_invalidos:items[${i + 1}].moneda`);
+    if (!esCentavos(l.importeBase)) return mal(`datos_invalidos:items[${i + 1}].importe_base`);
+    if (typeof l.ivaCompra !== "boolean") return mal(`datos_invalidos:items[${i + 1}].iva_compra`);
+    if (conIvaCompra(l.importeBase, l.ivaCompra) > IMPORTE_MAXIMO) return mal(`datos_invalidos:items[${i + 1}].importe_base`);
+    hayDolares ||= l.moneda === "USD";
+  }
+  if (hayDolares && cotizacion === null) return mal("cotizacion_requerida");
+  const out: LineaEnPesos[] = [];
+  let ivaCompra = 0n;
+  let costoDolares = 0n;
+  for (const [i, l] of lineas.entries()) {
+    const costoMoneda = conIvaCompra(l.importeBase, l.ivaCompra);
+    const costoUnitario = l.moneda === "USD" ? aPesos(costoMoneda, cotizacion!) : costoMoneda;
+    const basePesos = l.moneda === "USD" ? aPesos(l.importeBase, cotizacion!) : l.importeBase;
+    if (costoUnitario > IMPORTE_MAXIMO) return mal(`datos_invalidos:items[${i + 1}].importe_base`);
+    ivaCompra += BigInt(l.cantidad) * BigInt(costoUnitario - basePesos);
+    if (l.moneda === "USD") costoDolares += BigInt(l.cantidad) * BigInt(costoMoneda);
+    out.push({ costoMoneda, costoUnitario, basePesos, ivaCompraUnitario: costoUnitario - basePesos });
+  }
+  if (ivaCompra > MAX || costoDolares > SEGURO) return mal("fuera_de_rango:costo_total");
+  return { ok: true, valor: { lineas: out, ivaCompra: aNumero(ivaCompra), hayDolares, costoDolares: aNumero(costoDolares) } };
 }
 
 /** Margen en décimas de punto: ganancia / precio × 100, redondeado a un decimal. Sin precio, null. */
@@ -181,8 +299,10 @@ export type EntradaPresupuesto = {
   traslado: Servicio;
   instalacion: Servicio;
   margenBp: number;
-  /** Precio final del presupuesto (opcional: negociación, redondeo o ajuste). Sin él, el total es el precio objetivo. */
+  /** Precio final del presupuesto SIN IVA (opcional: negociación, redondeo o ajuste). Sin él, el total es el precio objetivo. */
   precioFinal: Centavos | null;
+  /** «Agregar IVA a la venta (+21 %)»: aparte del precio sin IVA, una sola vez sobre todo el precio. */
+  ivaVenta?: boolean;
 };
 
 export type Aviso = "sin_costos" | "bajo_objetivo" | "perdida" | "equipos_bajo_costo";
@@ -201,9 +321,12 @@ export type CalculoPresupuesto = {
   costoTotal: Centavos;
   /** Precio objetivo: el que da el margen objetivo sobre el total. */
   precioObjetivo: Centavos;
-  /** El precio final del presupuesto si se cargó; si no, el precio objetivo. */
+  /** Precio de venta SIN IVA: el precio final del presupuesto si se cargó; si no, el precio objetivo. Base de la ganancia y del margen. */
   precioTotal: Centavos;
   conPrecioFinal: boolean;
+  /** IVA de venta (0 sin «Agregar IVA a la venta») y lo que paga el cliente. */
+  ivaVenta: Centavos;
+  totalCliente: Centavos;
   /** Suma de los cobros con importe fijo (los incluidos valen 0 acá). */
   cobroServiciosFijos: Centavos;
   /** Lo que ve el cliente como equipos: total − cobros fijos. El margen es sobre el total. */
@@ -235,6 +358,7 @@ export function calcularPresupuesto(e: EntradaPresupuesto): Resultado<CalculoPre
   if (e.instalacion.cobro !== null && !esCentavos(e.instalacion.cobro)) return mal("datos_invalidos:instalacion_cobro");
   if (!Number.isInteger(e.margenBp) || e.margenBp < 0 || e.margenBp > MARGEN_MAXIMO_BP) return mal("datos_invalidos:margen_objetivo");
   if (e.precioFinal !== null && !esCentavos(e.precioFinal, 1)) return mal("datos_invalidos:precio_final");
+  if (e.ivaVenta !== undefined && typeof e.ivaVenta !== "boolean") return mal("datos_invalidos:iva_venta");
 
   const servicios = BigInt(e.traslado.costo) + BigInt(e.instalacion.costo);
   const costoTotal = lineas + servicios;
@@ -244,6 +368,8 @@ export function calcularPresupuesto(e: EntradaPresupuesto): Resultado<CalculoPre
   const total = e.precioFinal === null ? objetivo : BigInt(e.precioFinal);
   const fijos = BigInt(e.traslado.cobro ?? 0) + BigInt(e.instalacion.cobro ?? 0);
   if (fijos > total) return mal("servicios_superan_total");
+  const iva = e.ivaVenta ? BigInt(ivaDeVenta(aNumero(total))) : 0n;
+  if (total + iva > MAX) return mal("fuera_de_rango:total_cliente");
 
   const ganancia = total - costoTotal;
   const avisos: Aviso[] = [];
@@ -262,6 +388,8 @@ export function calcularPresupuesto(e: EntradaPresupuesto): Resultado<CalculoPre
       precioObjetivo: aNumero(objetivo),
       precioTotal: aNumero(total),
       conPrecioFinal: e.precioFinal !== null,
+      ivaVenta: aNumero(iva),
+      totalCliente: aNumero(total + iva),
       cobroServiciosFijos: aNumero(fijos),
       precioEquipos: aNumero(total - fijos),
       ganancia: aNumero(ganancia),
@@ -281,6 +409,7 @@ export function datosCalculoParaRpc(e: EntradaPresupuesto): Record<string, unkno
     instalacion_cobro: e.instalacion.cobro === null ? null : textoImporte(e.instalacion.cobro),
     margen_objetivo: textoMargen(e.margenBp),
     precio_final: e.precioFinal === null ? null : textoImporte(e.precioFinal),
+    ...(e.ivaVenta === undefined ? {} : { iva_venta: e.ivaVenta }),
   };
 }
 
@@ -295,7 +424,10 @@ export type TipoMovimiento = "ingreso" | "costo";
 export type MovimientoCifra = { tipo: TipoMovimiento; importe: Centavos; anulado: boolean };
 
 export type EntradaOperacion = {
+  /** Venta: la venta SIN IVA (base de la ganancia). Alquiler: lo acordado (sin IVA). */
   importeAcordado: Centavos;
+  /** Solo ventas: «Agregar IVA a la venta (+21 %)». Los cobros y el pendiente van contra el total con IVA. */
+  ivaVenta?: boolean;
   /** Venta: la copia del costo total del presupuesto. Alquiler: opcional. */
   costoEstimado: Centavos | null;
   /**
@@ -310,10 +442,17 @@ export type EntradaOperacion = {
 };
 
 export type CifrasOperacion = {
+  /** Venta sin IVA (o lo acordado de un alquiler): la base de la ganancia y del margen. */
   acordado: Centavos;
-  /** Σ ingresos vigentes. */
+  /** IVA de venta (0 sin IVA) y el total al cliente = acordado + IVA: lo que se cobra. */
+  ivaVenta: Centavos;
+  totalCliente: Centavos;
+  /** Σ ingresos vigentes (total cobrado, con su IVA). */
   cobrado: Centavos;
-  /** acordado − cobrado. Se muestra siempre, también en una operación finalizada. */
+  /** Parte de IVA de lo cobrado (proporcional, redondeada sobre lo acumulado) y lo cobrado sin IVA. */
+  cobradoIva: Centavos;
+  cobradoSinIva: Centavos;
+  /** total al cliente − cobrado. Se muestra siempre, también en una operación finalizada. */
   pendiente: Centavos;
   /** Σ costos vigentes. */
   costosReales: Centavos;
@@ -359,11 +498,20 @@ export const ROTULOS = {
   importeAcordado: "Importe acordado",
   gananciaEsperada: "Ganancia esperada",
   margenResultante: "Margen resultante",
+  // IVA de venta: siempre por separado, sin presentarlo como una liquidación a pagar.
+  ventaSinIva: "Venta sin IVA",
+  ivaVenta: "IVA de venta",
+  totalCliente: "Total a cobrar al cliente",
+  totalCobrado: "Total cobrado",
+  cobradoSinIva: "Cobrado sin IVA",
+  agregarIvaVenta: "Agregar IVA a la venta (+21 %)",
+  agregarIvaCompra: "Agregar IVA (+21 %)",
 } as const;
 
 /** Cifras de una operación a partir de su acuerdo y sus movimientos (los anulados no suman). */
 export function cifrasOperacion(e: EntradaOperacion): CifrasOperacion {
   if (!esCentavos(e.importeAcordado, 1)) throw new RangeError("Importe acordado inválido.");
+  if (e.ivaVenta !== undefined && typeof e.ivaVenta !== "boolean") throw new RangeError("IVA de venta inválido.");
   if (e.costoEstimado !== null && !esCentavos(e.costoEstimado)) throw new RangeError("Costo estimado inválido.");
   if (e.precioObjetivo !== null && !esCentavos(e.precioObjetivo, 1)) throw new RangeError("Precio objetivo inválido.");
   let cobrado = 0n;
@@ -376,8 +524,11 @@ export function cifrasOperacion(e: EntradaOperacion): CifrasOperacion {
     else throw new RangeError("Tipo de movimiento inválido.");
   }
   const A = BigInt(e.importeAcordado);
+  const iva = e.ivaVenta ? ivaDeVenta(e.importeAcordado) : 0;
+  const total = A + BigInt(iva);
   const resultado = A - costos;
   const n = (b: bigint) => aNumero(b);
+  const cobradoIva = cobroIva(n(cobrado), n(total), iva);
 
   let esperado: CifrasOperacion["esperado"] = null;
   if (e.costoEstimado !== null) {
@@ -411,13 +562,17 @@ export function cifrasOperacion(e: EntradaOperacion): CifrasOperacion {
 
   return {
     acordado: e.importeAcordado,
+    ivaVenta: iva,
+    totalCliente: n(total),
     cobrado: n(cobrado),
-    pendiente: n(A - cobrado),
+    cobradoIva,
+    cobradoSinIva: n(cobrado) - cobradoIva,
+    pendiente: n(total - cobrado),
     costosReales: n(costos),
     resultado: n(resultado),
     margenRealDecimas: margenDecimas(n(resultado), e.importeAcordado),
     provisional: e.estado === "en_curso",
-    conSaldoPendiente: A - cobrado > 0n,
+    conSaldoPendiente: total - cobrado > 0n,
     esperado,
     objetivo,
   };
@@ -436,8 +591,16 @@ export type Resumen = {
   cantidad: number;
   finalizadas: number;
   enCurso: number;
+  /** Σ venta sin IVA (o acordado de los alquileres): la base de los resultados. */
   acordado: Centavos;
+  /** Σ IVA de venta, Σ total al cliente y cuántas llevan IVA. Todo en pesos. */
+  ivaVenta: Centavos;
+  totalCliente: Centavos;
+  conIva: number;
   cobrado: Centavos;
+  cobradoIva: Centavos;
+  cobradoSinIva: Centavos;
+  /** Σ (total al cliente − cobrado). */
   pendiente: Centavos;
   /** Parte del pendiente que corresponde a operaciones ya finalizadas. */
   pendienteEnFinalizadas: Centavos;
@@ -482,7 +645,8 @@ export const periodoValido = (p: Periodo): boolean => esFechaValida(p.desde) && 
 export function resumir(operaciones: readonly OperacionDeResumen[], periodo: Periodo): Resumen {
   if (!periodoValido(periodo)) throw new RangeError("Período inválido.");
   const s = {
-    cantidad: 0, finalizadas: 0, enCurso: 0, acordado: 0n, cobrado: 0n, pendiente: 0n, pendienteFin: 0n, costos: 0n,
+    cantidad: 0, finalizadas: 0, enCurso: 0, acordado: 0n, iva: 0n, total: 0n, conIva: 0, cobrado: 0n, cobradoIva: 0n,
+    pendiente: 0n, pendienteFin: 0n, costos: 0n,
     resFinal: 0n, resProv: 0n, acordadoFin: 0n,
     espOps: 0, espCostos: 0n, espGanancia: 0n, espFinOps: 0, espFinGanancia: 0n, espFinResultado: 0n,
     objOps: 0, objGanancia: 0n, objPrecio: 0n, objAcordado: 0n, objFinOps: 0, objFinGanancia: 0n, objFinResultado: 0n,
@@ -492,7 +656,11 @@ export function resumir(operaciones: readonly OperacionDeResumen[], periodo: Per
     const c = o.cifras;
     s.cantidad += 1;
     s.acordado += BigInt(c.acordado);
+    s.iva += BigInt(c.ivaVenta);
+    s.total += BigInt(c.totalCliente);
+    if (c.ivaVenta > 0) s.conIva += 1;
     s.cobrado += BigInt(c.cobrado);
+    s.cobradoIva += BigInt(c.cobradoIva);
     s.pendiente += BigInt(c.pendiente);
     s.costos += BigInt(c.costosReales);
     if (c.provisional) {
@@ -532,7 +700,12 @@ export function resumir(operaciones: readonly OperacionDeResumen[], periodo: Per
     finalizadas: s.finalizadas,
     enCurso: s.enCurso,
     acordado: n(s.acordado),
+    ivaVenta: n(s.iva),
+    totalCliente: n(s.total),
+    conIva: s.conIva,
     cobrado: n(s.cobrado),
+    cobradoIva: n(s.cobradoIva),
+    cobradoSinIva: n(s.cobrado - s.cobradoIva),
     pendiente: n(s.pendiente),
     pendienteEnFinalizadas: n(s.pendienteFin),
     costosReales: n(s.costos),

@@ -1,10 +1,11 @@
 -- ============================================================================
--- Verificación de Ventas y alquileres · B0 — SOLO LECTURA.
+-- Verificación de Ventas y alquileres — SOLO LECTURA.
 -- ----------------------------------------------------------------------------
 -- Una sola consulta SELECT: no escribe nada (va_calcular es immutable), así que se
 -- puede correr también en Producción después de migrar, como poscontrol.
 -- Cada fila es un control (ok = true/false); la última es el resumen:
---   "RESULTADO VA-B0 | t | 25 de 25" (T25, las correcciones, llegó con B2).
+--   "RESULTADO VA-B0 | t | 34 de 34" (T25, las correcciones, llegó con B2; T26–T34, IVA,
+--   dólares y cotización, con db/ventas-alquileres-iva-usd.sql). Requiere las dos migraciones.
 --
 --   docker exec -i supabase_db_sim-web-pruebas psql -U postgres -d postgres -X -f - < db/ventas-alquileres.verificacion.sql
 --
@@ -15,8 +16,9 @@
 with
 tablas(nombre) as (values
   ('va_categorias'), ('va_opciones'), ('va_presupuestos'), ('va_presupuesto_items'),
-  ('va_operaciones'), ('va_movimientos'), ('va_importe_ajustes')),
+  ('va_operaciones'), ('va_movimientos'), ('va_importe_ajustes'), ('va_cotizaciones')),
 rpc(firma) as (values
+  ('va_cotizacion_registrar(jsonb)'),
   ('va_catalogo_gestionar(text, uuid, integer, jsonb)'),
   ('va_presupuesto_guardar(uuid, uuid, integer, jsonb)'),
   ('va_presupuesto_estado(uuid, integer, text, uuid)'),
@@ -45,7 +47,8 @@ ej as (
     public.va_calcular('{"items":[{"cantidad":1,"costo_unitario":"1234567"}],"traslado_costo":"0","instalacion_costo":"0","margen_objetivo":"15"}') as redondeo,
     public.va_calcular('{"items":[{"cantidad":3,"costo_unitario":"0.01"}],"traslado_costo":"0","instalacion_costo":"0","margen_objetivo":"33.33"}') as centavos,
     public.va_calcular('{"items":[{"cantidad":999,"costo_unitario":"10010010"}],"traslado_costo":"9","instalacion_costo":"0","margen_objetivo":"0"}') as tope,
-    public.va_calcular('{"items":[],"traslado_costo":"0","instalacion_costo":"0","margen_objetivo":"90"}') as vacio),
+    public.va_calcular('{"items":[],"traslado_costo":"0","instalacion_costo":"0","margen_objetivo":"90"}') as vacio,
+    public.va_calcular('{"items":[{"cantidad":1,"costo_unitario":"850000"}],"traslado_costo":"0","instalacion_costo":"0","margen_objetivo":"15","iva_venta":true}') as con_iva),
 -- Foto de cada presupuesto guardado contra lo que da hoy la misma función con sus ítems.
 fotos as (
   select p.id, p.costo_total, p.precio_objetivo, p.precio_total, public.va_calcular(jsonb_build_object(
@@ -61,17 +64,17 @@ cifras as (
   group by o.id),
 controles(n, control, ok, detalle) as (
   -- ── Estructura ──
-  select 1, 'T1 siete tablas va_*, todas con RLS',
-    (select count(*) from rels r join tablas t on t.nombre = r.relname where r.relrowsecurity) = 7
-      and (select count(*) from rels) = 7,
+  select 1, 'T1 ocho tablas va_*, todas con RLS',
+    (select count(*) from rels r join tablas t on t.nombre = r.relname where r.relrowsecurity) = 8
+      and (select count(*) from rels) = 8,
     (select count(*) from rels where relrowsecurity) || ' con RLS de ' || (select count(*) from rels)
   union all
   select 2, 'T2 sin policies (deny by default)',
     not exists (select 1 from pg_policy pol join rels r on r.oid = pol.polrelid),
     (select count(*) from pg_policy pol join rels r on r.oid = pol.polrelid) || ' policies'
   union all
-  select 3, 'T3 ocho triggers de integridad',
-    (select count(*) from pg_trigger tg join rels r on r.oid = tg.tgrelid where not tg.tgisinternal) = 8,
+  select 3, 'T3 nueve triggers de integridad',
+    (select count(*) from pg_trigger tg join rels r on r.oid = tg.tgrelid where not tg.tgisinternal) = 9,
     (select count(*) from pg_trigger tg join rels r on r.oid = tg.tgrelid where not tg.tgisinternal) || ' triggers'
   -- ── Permisos de tablas ──
   union all
@@ -92,9 +95,9 @@ controles(n, control, ok, detalle) as (
     'escribe solo por RPC'
   -- ── Funciones ──
   union all
-  select 7, 'T7 las nueve RPC existen y son SECURITY DEFINER',
-    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) = 9,
-    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) || ' de 9'
+  select 7, 'T7 las diez RPC existen y son SECURITY DEFINER',
+    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) = 10,
+    (select count(*) from funcs f join rpc on rpc.firma = f.firma where f.prosecdef) || ' de 10'
   union all
   select 8, 'T8 ninguna otra función va_* es SECURITY DEFINER',
     not exists (select 1 from funcs f where f.prosecdef and f.firma not in (select firma from rpc)),
@@ -182,8 +185,8 @@ controles(n, control, ok, detalle) as (
       or precio_objetivo <> (calc ->> 'precio_objetivo')::numeric or precio_total <> (calc ->> 'precio_total')::numeric),
     (select count(*) from fotos) || ' presupuestos'
   union all
-  select 24, 'T24 operaciones: cobrado ≤ acordado, vendido ⇔ venta vigente y copias del presupuesto vendido',
-    not exists (select 1 from cifras where cobrado > importe_acordado or costos > 9999999999.99)
+  select 24, 'T24 operaciones: cobrado ≤ total al cliente, vendido ⇔ venta vigente y copias del presupuesto vendido',
+    not exists (select 1 from cifras where cobrado > total_cliente or costos > 9999999999.99)
       and not exists (select 1 from public.va_presupuestos p where (p.estado = 'vendido')
         <> exists (select 1 from public.va_operaciones o where o.presupuesto_id = p.id and o.anulada_en is null))
       and not exists (select 1 from public.va_operaciones o join public.va_presupuestos p on p.id = o.presupuesto_id
@@ -196,6 +199,63 @@ controles(n, control, ok, detalle) as (
       where n.reemplaza_id is not null
         and (o.id is null or o.anulado_en is null or o.operacion_id <> n.operacion_id or o.tipo <> n.tipo)),
     (select count(*) from public.va_movimientos where reemplaza_id is not null) || ' correcciones'
+  -- ── IVA, dólares y cotización (db/ventas-alquileres-iva-usd.sql) ──
+  union all
+  select 26, 'T26 IVA de venta: 850.000 al 15 % → sin IVA 1.000.000, IVA 210.000, total 1.210.000 (sin IVA: total 1.000.000)',
+    (select (con_iva ->> 'precio_total')::numeric = 1000000 and (con_iva ->> 'iva_venta')::numeric = 210000
+       and (con_iva ->> 'total_cliente')::numeric = 1210000 and (con_iva ->> 'precio_objetivo')::numeric = 1000000
+       and (e1 ->> 'iva_venta')::numeric = 0 and (e1 ->> 'total_cliente')::numeric = 1000000 from ej),
+    (select con_iva::text from ej)
+  union all
+  select 27, 'T27 IVA de compra y dólar: 1.000 + 21 % = 1.210; USD 1.210 a $ 1.665 = $ 2.014.650; 0,05 + 21 % = 0,06',
+    public.va_con_iva_compra(1000, true) = 1210 and public.va_con_iva_compra(1000, false) = 1000
+      and public.va_a_pesos(1210, 1665) = 2014650 and public.va_con_iva_compra(0.05, true) = 0.06,
+    'va_con_iva_compra y va_a_pesos'
+  union all
+  select 28, 'T28 cobros: de 1.210.000 (IVA 210.000), 605.000 llevan 105.000 de IVA y el total, 210.000',
+    public.va_cobro_iva(605000, 1210000, 210000) = 105000 and public.va_cobro_iva(1210000, 1210000, 210000) = 210000
+      and public.va_cobro_iva(0.01, 1210000, 210000) = 0 and public.va_cobro_iva(100, 121, 21) = 17.36 and public.va_cobro_iva(500, 500, 0) = 0,
+    'va_cobro_iva, redondeo acumulado'
+  union all
+  select 29, 'T29 catálogo: costo = base (+21 % si lleva IVA de compra), en la moneda de cada opción',
+    not exists (select 1 from public.va_opciones where costo <> public.va_con_iva_compra(importe_base, iva_compra) or moneda not in ('ARS', 'USD')),
+    (select count(*) from public.va_opciones) || ' opciones, ' || (select count(*) from public.va_opciones where moneda = 'USD') || ' en dólares'
+  union all
+  select 30, 'T30 líneas: el costo en pesos sale de su base, su IVA y la cotización de su presupuesto',
+    not exists (select 1 from public.va_presupuesto_items i join public.va_presupuestos p on p.id = i.presupuesto_id
+      where (i.moneda = 'ARS' and i.costo_unitario <> public.va_con_iva_compra(i.importe_base, i.iva_compra))
+         or (i.moneda = 'USD' and (p.cotizacion_usd is null
+           or i.costo_unitario <> public.va_a_pesos(public.va_con_iva_compra(i.importe_base, i.iva_compra), p.cotizacion_usd)))),
+    (select count(*) from public.va_presupuesto_items where moneda = 'USD') || ' líneas en dólares'
+  union all
+  select 31, 'T31 presupuestos: IVA de compra = suma de sus líneas; IVA de venta y total al cliente según la regla',
+    not exists (select 1 from public.va_presupuestos p
+      where p.iva_compra_total <> (select coalesce(sum(i.cantidad * (i.costo_unitario
+              - case when i.moneda = 'USD' then public.va_a_pesos(i.importe_base, p.cotizacion_usd) else i.importe_base end)), 0)
+            from public.va_presupuesto_items i where i.presupuesto_id = p.id)
+         or p.iva_venta_importe <> case when p.iva_venta then public.va_iva_venta(p.precio_total) else 0 end
+         or p.total_cliente <> p.precio_total + p.iva_venta_importe),
+    (select count(*) from public.va_presupuestos where iva_venta) || ' con IVA de venta'
+  union all
+  select 32, 'T32 ventas: IVA y total según la regla, copias de la cotización y del IVA de compra; alquileres sin IVA ni dólar',
+    not exists (select 1 from public.va_operaciones o
+      where o.iva_venta_importe <> case when o.iva_venta then public.va_iva_venta(o.importe_acordado) else 0 end
+         or o.total_cliente <> o.importe_acordado + o.iva_venta_importe
+         or (o.tipo = 'alquiler' and (o.iva_venta or o.cotizacion_id is not null or o.iva_compra_estimado <> 0)))
+      and not exists (select 1 from public.va_operaciones o join public.va_presupuestos p on p.id = o.presupuesto_id
+        where o.anulada_en is null and (o.cotizacion_id is distinct from p.cotizacion_id or o.cotizacion_usd is distinct from p.cotizacion_usd
+          or o.iva_compra_estimado <> p.iva_compra_total)),
+    (select count(*) from public.va_operaciones where iva_venta) || ' ventas con IVA'
+  union all
+  select 33, 'T33 cotizaciones: solo DolarHoy blue venta, en rango; presupuestos y ventas guardan el valor de la suya',
+    not exists (select 1 from public.va_cotizaciones c where c.fuente <> 'dolarhoy_blue_venta' or c.venta not between 100 and 100000 or c.compra > c.venta)
+      and not exists (select 1 from public.va_presupuestos p join public.va_cotizaciones c on c.id = p.cotizacion_id where p.cotizacion_usd <> c.venta)
+      and not exists (select 1 from public.va_operaciones o join public.va_cotizaciones c on c.id = o.cotizacion_id where o.cotizacion_usd <> c.venta),
+    (select count(*) from public.va_cotizaciones) || ' cotizaciones guardadas'
+  union all
+  select 34, 'T34 IVA de venta fijo con cobros vigentes: la gestión de la venta y su trigger lo impiden',
+    (select count(*) from funcs where proname in ('va_operacion_gestionar', 'va_operacion_bloqueo') and prosrc like '%iva_con_cobros%') = 2,
+    'va_operacion_gestionar y va_operacion_bloqueo'
 )
 select control, ok, detalle from (
   select n, control, ok, detalle from controles

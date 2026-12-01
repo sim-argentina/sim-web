@@ -2,71 +2,91 @@
 
 // Editor de un presupuesto (nuevo o existente). El cálculo en vivo usa lib/ventasAlquileres.ts,
 // la misma definición que guarda la base (prueba de contrato). Las líneas del catálogo se COPIAN
-// al agregarlas: lo que cambie después en el catálogo no toca este presupuesto.
+// al agregarlas (moneda, importe base e IVA): lo que cambie después en el catálogo no toca este
+// presupuesto, y cada línea se puede ajustar acá.
+// Dólares: todas las líneas en dólares usan UNA cotización, la del presupuesto. Un presupuesto
+// sin cotización toma, al guardarlo, la vigente (DolarHoy, blue venta); si la fuente no responde,
+// la última válida solo con confirmación explícita, y sin ninguna no hay líneas en dólares (las
+// de pesos siguen). Después, el dólar de hoy no lo cambia solo: «Actualizar dólar del
+// presupuesto» muestra el efecto y se aplica a todas las líneas en dólares a la vez.
+// IVA de venta: «Agregar IVA a la venta (+21 %)» va aparte del precio de venta SIN IVA (base de la
+// ganancia y del margen), una sola vez sobre todo el precio.
 // Editable en borrador y enviado; vendido y descartado, solo lectura. Registrar la venta (B3), en
 // borrador y enviado, abre RegistrarVenta; vendido, enlaza a su venta (y a las anuladas, si hubo).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Aviso, Boton, Cargando, Dialogo, Etiqueta, Panel, cx } from "@/app/admin/(panel)/interacciones/ui";
 import { hoyEnSim } from "@/lib/agenda";
 import {
-  LINEAS_MAXIMAS, ROTULOS, TEXTO_AVISO, calcularPresupuesto, datosCalculoParaRpc, esFechaValida, formatoMargen, formatoPesos,
-  leerCantidad, leerImporte, leerPorcentaje, type CalculoPresupuesto, type EntradaPresupuesto,
+  IMPORTE_MAXIMO, LINEAS_MAXIMAS, ROTULOS, TEXTO_AVISO, aPesos, calcularPresupuesto, conIvaCompra, datosCalculoParaRpc, esFechaValida, formatoMargen,
+  formatoMoneda, formatoPesos, leerCantidad, leerImporte, leerPorcentaje, lineasEnPesos, textoImporte,
+  type CalculoPresupuesto, type EntradaPresupuesto, type LineaEnPesos, type Moneda,
 } from "@/lib/ventasAlquileres";
 import {
-  MARGEN_INICIAL_TEXTO, TEXTO_ACCION, accionesPermitidas, diaDeInstante, fechaDia, margenEditable, mensajeError, pesos, puedeVender, textoEditable, textoEstado, tonoEstado,
-  type AccionEstado, type CatalogoDto, type PresupuestoDto,
+  MARGEN_INICIAL_TEXTO, TEXTO_ACCION, accionesPermitidas, diaDeInstante, fechaDia, lineasDesdeCatalogo, margenEditable, mensajeError, pesos, puedeVender,
+  textoEditable, textoEstado, tonoEstado, type AccionEstado, type CatalogoDto, type PresupuestoDto,
 } from "@/lib/ventasAlquileresB1";
+import type { CotizacionDto } from "@/lib/ventasAlquileresCotizacion";
 import { enviar, nuevaClave, pedir } from "./api";
-import { CampoImporte, CampoTexto, Cifra, INPUT, NotaImportes, Seccion } from "./ui";
+import { ReferenciaCotizacion, TextoCotizacion, useCotizacion, type EstadoReferencia } from "./cotizacion";
+import { CampoImporte, CampoTexto, Casilla, Cifra, INPUT, NotaImportes, Seccion, SelectorMoneda } from "./ui";
 import { RegistrarVenta } from "./RegistrarVenta";
 
 // ── Formulario (texto tal como se escribe) ─────────────────────────────────
-type Linea = { key: string; categoria: string | null; opcionId: string | null; descripcion: string; cantidad: string; costo: string };
+type Linea = { key: string; categoria: string | null; opcionId: string | null; descripcion: string; cantidad: string; moneda: Moneda; base: string; iva: boolean };
 type ServicioForm = { costo: string; fijo: boolean; cobro: string };
 type Form = {
-  referencia: string; cliente: string; fecha: string; margen: string;
+  referencia: string; cliente: string; fecha: string; margen: string; ivaVenta: boolean;
   traslado: ServicioForm; instalacion: ServicioForm; precioFinal: string; notas: string; lineas: Linea[];
 };
 let contador = 0;
 const clave = () => `l${++contador}`;
 
 const formVacio = (): Form => ({
-  referencia: "", cliente: "", fecha: hoyEnSim(), margen: MARGEN_INICIAL_TEXTO,
+  referencia: "", cliente: "", fecha: hoyEnSim(), margen: MARGEN_INICIAL_TEXTO, ivaVenta: false,
   traslado: { costo: "", fijo: false, cobro: "" }, instalacion: { costo: "", fijo: false, cobro: "" }, precioFinal: "", notas: "", lineas: [],
 });
 const servicioDe = (s: { costo: number; cobro: number | null }): ServicioForm =>
   ({ costo: s.costo ? textoEditable(s.costo) : "", fijo: s.cobro !== null, cobro: s.cobro === null ? "" : textoEditable(s.cobro) });
 const formDe = (p: PresupuestoDto): Form => ({
-  referencia: p.referencia, cliente: p.cliente ?? "", fecha: p.fecha, margen: margenEditable(p.margenBp),
+  referencia: p.referencia, cliente: p.cliente ?? "", fecha: p.fecha, margen: margenEditable(p.margenBp), ivaVenta: p.ivaVenta,
   traslado: servicioDe(p.traslado), instalacion: servicioDe(p.instalacion),
   precioFinal: p.precioFinal === null ? "" : textoEditable(p.precioFinal), notas: p.notas ?? "",
-  lineas: p.items.map((i) => ({ key: clave(), categoria: i.categoria, opcionId: i.opcionId, descripcion: i.descripcion, cantidad: String(i.cantidad), costo: textoEditable(i.costoUnitario) })),
+  lineas: p.items.map((i) => ({
+    key: clave(), categoria: i.categoria, opcionId: i.opcionId, descripcion: i.descripcion, cantidad: String(i.cantidad),
+    moneda: i.moneda, base: textoEditable(i.importeBase), iva: i.ivaCompra,
+  })),
 });
 /** Comparable para saber si hay cambios sin guardar (sin las claves internas de las líneas). */
-const huella = (f: Form) => JSON.stringify({
-  ...f, lineas: f.lineas.map((l) => [l.categoria, l.opcionId, l.descripcion, l.cantidad, l.costo]),
+const huella = (f: Form, cambioCotizacion: string | null) => JSON.stringify({
+  ...f, lineas: f.lineas.map((l) => [l.categoria, l.opcionId, l.descripcion, l.cantidad, l.moneda, l.base, l.iva]), cambioCotizacion,
 });
 
 type Errores = Record<string, string>;
-type Analisis = { entrada: EntradaPresupuesto | null; calculo: CalculoPresupuesto | null; errores: Errores; errorCalculo: string | null };
+type Analisis = {
+  entrada: EntradaPresupuesto | null; calculo: CalculoPresupuesto | null; errores: Errores; errorCalculo: string | null;
+  /** Cada línea en pesos (con la cotización que se usa), su IVA de compra y si hay dólares. */
+  pesos: LineaEnPesos[] | null; ivaCompra: number; hayDolares: boolean; faltaCotizacion: boolean;
+};
 
-function analizar(f: Form): Analisis {
+function analizar(f: Form, cotizacion: number | null): Analisis {
   const errores: Errores = {};
   if (!f.referencia.trim()) errores.referencia = "Falta la referencia.";
   if (!esFechaValida(f.fecha)) errores.fecha = "Elegí una fecha válida.";
   const margenBp = leerPorcentaje(f.margen);
   if (margenBp === null) errores.margen = "El margen va de 0 a 90 %, con hasta dos decimales (por ejemplo 15 o 12,5).";
+  const hayDolares = f.lineas.some((l) => l.moneda === "USD");
   const lineas = f.lineas.map((l, i) => {
     const cantidad = leerCantidad(l.cantidad);
-    const costo = leerImporte(l.costo);
+    const base = leerImporte(l.base);
     if (!l.descripcion.trim()) errores[`l${i}.descripcion`] = "Falta la descripción.";
     if (cantidad === null) errores[`l${i}.cantidad`] = "De 1 a 999.";
-    if (costo === null) errores[`l${i}.costo`] = l.costo.trim() ? "Importe inválido." : "Falta el costo.";
-    return { cantidad: cantidad ?? 0, costoUnitario: costo ?? 0 };
+    if (base === null) errores[`l${i}.base`] = l.base.trim() ? "Importe inválido." : "Falta el importe.";
+    else if (conIvaCompra(base, l.iva) > IMPORTE_MAXIMO) errores[`l${i}.base`] = "Con su IVA supera el máximo.";
+    return { cantidad: cantidad ?? 1, moneda: l.moneda, importeBase: base ?? 0, ivaCompra: l.iva };
   });
   if (f.lineas.length > LINEAS_MAXIMAS) errores.lineas = `Hasta ${LINEAS_MAXIMAS} líneas por presupuesto.`;
   const servicio = (s: ServicioForm, k: "traslado" | "instalacion") => {
@@ -86,41 +106,64 @@ function analizar(f: Form): Analisis {
     precioFinal = leerImporte(f.precioFinal);
     if (precioFinal === null || precioFinal <= 0) errores.precioFinal = "Tiene que ser un importe mayor que $ 0, o quedar vacío.";
   }
+  const vacio = { pesos: null, ivaCompra: 0, hayDolares, faltaCotizacion: false };
   if (Object.keys(errores).some((k) => k !== "referencia" && k !== "fecha") || margenBp === null) {
-    return { entrada: null, calculo: null, errores, errorCalculo: null };
+    return { entrada: null, calculo: null, errores, errorCalculo: null, ...vacio };
   }
-  const entrada: EntradaPresupuesto = { lineas, traslado, instalacion, margenBp, precioFinal };
+  const enPesos = lineasEnPesos(lineas, cotizacion);
+  if (!enPesos.ok) {
+    return { entrada: null, calculo: null, errores, errorCalculo: mensajeError(enPesos.error), ...vacio, faltaCotizacion: enPesos.error === "cotizacion_requerida" };
+  }
+  const entrada: EntradaPresupuesto = {
+    lineas: lineas.map((l, i) => ({ cantidad: l.cantidad, costoUnitario: enPesos.valor.lineas[i].costoUnitario })),
+    traslado, instalacion, margenBp, precioFinal, ivaVenta: f.ivaVenta,
+  };
   const r = calcularPresupuesto(entrada);
-  if (!r.ok) return { entrada, calculo: null, errores, errorCalculo: mensajeError(r.error) };
-  return { entrada, calculo: r.valor, errores, errorCalculo: null };
+  const conPesos = { pesos: enPesos.valor.lineas, ivaCompra: enPesos.valor.ivaCompra, hayDolares, faltaCotizacion: false };
+  if (!r.ok) return { entrada, calculo: null, errores, errorCalculo: mensajeError(r.error), ...conPesos };
+  return { entrada, calculo: r.valor, errores, errorCalculo: null, ...conPesos };
 }
 
-function datosParaGuardar(f: Form, entrada: EntradaPresupuesto) {
+/** La cotización que usa el presupuesto ahora y si va en el guardado (alta o cambio explícito). */
+type CotizacionUsada = { cot: CotizacionDto; enviar: boolean; confirmar: boolean; tipo: "fija" | "nueva" | "cambio" };
+
+function datosParaGuardar(f: Form, entrada: EntradaPresupuesto, usada: CotizacionUsada | null) {
+  // Las líneas van en su moneda (abajo); del cálculo, solo los demás campos.
   const calculo = datosCalculoParaRpc(entrada);
-  const numericos = calculo.items as Array<{ cantidad: number; costo_unitario: string }>;
+  delete calculo.items;
+  const hayDolares = f.lineas.some((l) => l.moneda === "USD");
   return {
     referencia: f.referencia.trim(), cliente: f.cliente.trim() || null, fecha: f.fecha, notas: f.notas.trim() || null,
     ...calculo,
-    items: f.lineas.map((l, i) => ({ categoria: l.categoria, opcion_id: l.opcionId, descripcion: l.descripcion.trim(), ...numericos[i] })),
+    iva_venta: f.ivaVenta,
+    items: f.lineas.map((l) => ({
+      categoria: l.categoria, opcion_id: l.opcionId, descripcion: l.descripcion.trim(), cantidad: leerCantidad(l.cantidad),
+      moneda: l.moneda, importe_base: textoImporte(leerImporte(l.base) ?? 0), iva_compra: l.iva,
+    })),
+    ...(usada?.enviar && hayDolares ? { cotizacion_id: usada.cot.id, ...(usada.confirmar ? { confirmar_cotizacion_anterior: true } : {}) } : {}),
   };
 }
 
-type Mensaje = { tipo: "error" | "exito" | "alerta"; texto: string; conflicto?: boolean; incierto?: boolean } | null;
+type Mensaje = { tipo: "error" | "exito" | "alerta"; texto: string; conflicto?: boolean; incierto?: boolean; cotizacion?: boolean } | null;
 const API = "/api/admin/ventas-alquileres/presupuestos";
 
 // ── Editor ─────────────────────────────────────────────────────────────────
 export default function EditorPresupuesto({ id }: { id: string | null }) {
   const router = useRouter();
+  const referenciaDolar = useCotizacion();
   const [dto, setDto] = useState<PresupuestoDto | null>(null);
   const [form, setForm] = useState<Form | null>(() => (id ? null : formVacio()));
   // Huella del formulario nuevo sin tocar: con ella se sabe si hay cambios sin guardar.
-  const [inicial] = useState<string | null>(() => (id ? null : huella(formVacio())));
+  const [inicial] = useState<string | null>(() => (id ? null : huella(formVacio(), null)));
   const [base, setBase] = useState<string | null>(null);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<Mensaje>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [mostrarErrores, setMostrarErrores] = useState(false);
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
+  const [actualizandoDolar, setActualizandoDolar] = useState(false);
+  // Cotización elegida explícitamente (la última válida confirmada, o «Actualizar dólar del presupuesto»): va en el próximo guardado.
+  const [cambioCot, setCambioCot] = useState<{ cot: CotizacionDto; confirmada: boolean } | null>(null);
   const [confirmar, setConfirmar] = useState<"descartar" | "recargar" | null>(null);
   const [vender, setVender] = useState(false);
   // Sus ventas (la vigente y las anuladas): vienen solo en la lectura (GET); las respuestas de guardar no las traen.
@@ -133,7 +176,8 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
     if (p.ventas) setVentas(p.ventas);
     setDto(p);
     setForm(f);
-    setBase(huella(f));
+    setCambioCot(null);
+    setBase(huella(f, null));
   }, []);
 
   const [intento, setIntento] = useState(0);
@@ -153,7 +197,7 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
   }, [id, aplicar, intento]);
   const cargar = () => setIntento((x) => x + 1);
 
-  const sucio = form !== null && huella(form) !== (base ?? inicial);
+  const sucio = form !== null && huella(form, cambioCot?.cot.id ?? null) !== (base ?? inicial);
   useEffect(() => {
     if (!sucio) return;
     const aviso = (e: BeforeUnloadEvent) => {
@@ -164,7 +208,14 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
     return () => window.removeEventListener("beforeunload", aviso);
   }, [sucio]);
 
-  const analisis = useMemo(() => (form ? analizar(form) : null), [form]);
+  // La cotización que usa el presupuesto: la elegida a mano, la fijada o, sin ninguna, la vigente de referencia.
+  const ref = referenciaDolar.respuesta;
+  const usada: CotizacionUsada | null = cambioCot
+    ? { cot: cambioCot.cot, enviar: true, confirmar: cambioCot.confirmada, tipo: "cambio" }
+    : dto?.cotizacion ? { cot: dto.cotizacion, enviar: false, confirmar: false, tipo: "fija" }
+      : ref?.estado === "vigente" && ref.cotizacion ? { cot: ref.cotizacion, enviar: true, confirmar: false, tipo: "nueva" } : null;
+  // Cálculo en vivo (hasta 200 líneas: barato; el compilador de React memoriza lo que haga falta).
+  const analisis = form ? analizar(form, usada?.cot.venta ?? null) : null;
 
   if (errorCarga) {
     return <Aviso tipo="error" titulo="No se pudo abrir el presupuesto" acciones={<Boton onClick={cargar}>Reintentar</Boton>}>{errorCarga}</Aviso>;
@@ -188,18 +239,23 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
     }
     setOcupado("guardar");
     setMensaje(null);
-    const datos = datosParaGuardar(form, analisis.entrada);
+    const datos = datosParaGuardar(form, analisis.entrada, usada);
+    const fallo = (r: { error: string; codigo?: string; incierto: boolean }): NonNullable<Mensaje> => {
+      const deCotizacion = ["cotizacion_no_vigente", "cotizacion_requerida", "datos_invalidos:cotizacion_id"].includes(r.codigo ?? "");
+      if (deCotizacion) void referenciaDolar.actualizar();
+      return { tipo: r.incierto ? "alerta" : "error", texto: r.error, cotizacion: deCotizacion };
+    };
     if (!id) {
       const r = await enviar<{ presupuesto: PresupuestoDto }>(API, "POST", { clave: claveAlta.current, datos });
       setOcupado(null);
       if (r.ok) {
-        setBase(huella(form));
+        setBase(huella(form, cambioCot?.cot.id ?? null));
         router.replace(`/admin/ventas-alquileres/presupuestos/${r.data.presupuesto.id}`);
         return;
       }
       setMensaje(r.incierto
         ? { tipo: "alerta", incierto: true, texto: `${r.error} No se sabe si llegó a guardarse: reintentá, no se va a duplicar.` }
-        : { tipo: "error", texto: r.error });
+        : fallo(r));
       return;
     }
     const r = await enviar<{ presupuesto: PresupuestoDto }>(`${API}/${id}`, "PUT", { version: dto!.version, datos });
@@ -208,9 +264,10 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
       aplicar(r.data.presupuesto);
       setMostrarErrores(false);
       setMensaje({ tipo: "exito", texto: "Presupuesto guardado." });
+    } else if (r.incierto) {
+      setMensaje({ tipo: "alerta", texto: `${r.error} Recargá para ver si se guardó.`, incierto: true });
     } else {
-      setMensaje({ tipo: r.incierto ? "alerta" : "error", texto: r.incierto ? `${r.error} Recargá para ver si se guardó.` : r.error,
-        conflicto: r.codigo === "version_desactualizada", incierto: r.incierto });
+      setMensaje({ ...fallo(r), conflicto: r.codigo === "version_desactualizada" });
     }
   };
 
@@ -252,12 +309,14 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
     cargar();
   };
 
-  const agregarDelCatalogo = (l: Omit<Linea, "key">) => {
-    set({ lineas: [...form.lineas, { key: clave(), ...l }] });
+  const agregarDelCatalogo = (nuevas: Omit<Linea, "key">[]) => {
+    set({ lineas: [...form.lineas, ...nuevas.map((l) => ({ key: clave(), ...l }))] });
     setCatalogoAbierto(false);
   };
   const c = analisis.calculo;
   const hayFijos = form.traslado.fijo || form.instalacion.fijo;
+  const hayDolares = analisis.hayDolares;
+  const cot = usada?.cot ?? null;
 
   return (
     <div className="space-y-4">
@@ -280,7 +339,7 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
       {!editable && dto ? (
         <Aviso tipo="info" titulo={`Presupuesto ${textoEstado(dto.estado).toLowerCase()}: solo lectura`}>
           {dto.estado === "descartado" ? "Podés reabrirlo para seguir editándolo, o duplicarlo."
-            : "Su venta guardó una copia de los costos estimados, el precio objetivo y el precio final. Podés duplicarlo para armar uno nuevo con los mismos conceptos."}
+            : "Su venta guardó una copia de los costos estimados, el precio objetivo, el precio final y la cotización del dólar. Podés duplicarlo para armar uno nuevo con los mismos conceptos."}
         </Aviso>
       ) : null}
       {mensaje ? (
@@ -288,6 +347,7 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
           <Boton onClick={() => (sucio ? setConfirmar("recargar") : recargar())}>Recargar la última versión</Boton>
         ) : mensaje.incierto && !id ? <Boton variante="primario" onClick={() => void guardar()} cargando={ocupado === "guardar"}>Reintentar</Boton> : undefined}>
           {mensaje.texto}
+          {mensaje.cotizacion ? " La cotización de referencia se está actualizando: revisá el dólar del presupuesto y volvé a guardar." : null}
         </Aviso>
       ) : null}
       <NotaImportes />
@@ -309,7 +369,7 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
         <Seccion titulo="Componentes y conceptos" acciones={editable ? (
           <>
             <Boton onClick={() => setCatalogoAbierto(true)} disabled={form.lineas.length >= LINEAS_MAXIMAS}><Plus className="h-4 w-4" aria-hidden />Del catálogo</Boton>
-            <Boton onClick={() => set({ lineas: [...form.lineas, { key: clave(), categoria: null, opcionId: null, descripcion: "", cantidad: "1", costo: "" }] })}
+            <Boton onClick={() => set({ lineas: [...form.lineas, { key: clave(), categoria: null, opcionId: null, descripcion: "", cantidad: "1", moneda: "ARS", base: "", iva: false }] })}
               disabled={form.lineas.length >= LINEAS_MAXIMAS}>
               <Plus className="h-4 w-4" aria-hidden />Concepto manual
             </Boton>
@@ -319,34 +379,62 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
           <ul className="space-y-3">
             {form.lineas.map((l, i) => {
               const cant = leerCantidad(l.cantidad);
-              const costo = leerImporte(l.costo);
+              const baseL = leerImporte(l.base);
+              const enPesos = analisis.pesos?.[i] ?? null;
+              const costoMoneda = baseL !== null && conIvaCompra(baseL, l.iva) <= IMPORTE_MAXIMO ? conIvaCompra(baseL, l.iva) : null;
+              const unitarioPesos = enPesos?.costoUnitario ?? (costoMoneda !== null && (l.moneda === "ARS" || cot) ? (l.moneda === "ARS" ? costoMoneda : aPesos(costoMoneda, cot!.venta)) : null);
               return (
                 <li key={l.key} className="rounded-2xl border border-white/10 bg-black/30 p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold uppercase tracking-wide text-white/50">{i + 1}. {l.categoria ?? "Concepto manual"}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-white/50">
+                      {i + 1}. {l.categoria ?? "Concepto manual"}
+                      {l.moneda === "USD" ? <Etiqueta tono="ambar">US$</Etiqueta> : null}
+                    </p>
                     {editable ? (
                       <Boton variante="fantasma" aria-label={`Quitar la línea ${i + 1}`} onClick={() => set({ lineas: form.lineas.filter((_, k) => k !== i) })}>
                         <Trash2 className="h-4 w-4" aria-hidden />
                       </Boton>
                     ) : null}
                   </div>
-                  <div className="grid grid-cols-[6rem_1fr] gap-2 sm:grid-cols-[1fr_6rem_10rem]">
-                    <div className="col-span-2 sm:col-span-1">
-                      <CampoTexto etiqueta="Descripción" valor={l.descripcion} onCambio={(v) => setLinea(i, { descripcion: v })} max={120} error={err(`l${i}.descripcion`)} />
-                    </div>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_6rem]">
+                    <CampoTexto etiqueta="Descripción" valor={l.descripcion} onCambio={(v) => setLinea(i, { descripcion: v })} max={120} error={err(`l${i}.descripcion`)} />
                     <CampoTexto etiqueta="Cantidad" modo="numeric" valor={l.cantidad} onCambio={(v) => setLinea(i, { cantidad: v.replace(/\D/g, "").slice(0, 3) })} error={err(`l${i}.cantidad`)} />
-                    <CampoImporte etiqueta="Costo unitario ($)" valor={l.costo} onCambio={(v) => setLinea(i, { costo: v })} error={err(`l${i}.costo`)} />
                   </div>
-                  <p className="mt-2 text-right text-sm text-white/60">Subtotal: <span className="font-bold tabular-nums text-white">{cant !== null && costo !== null ? formatoPesos(cant * costo) : "—"}</span></p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <SelectorMoneda valor={l.moneda} onCambio={(m) => setLinea(i, { moneda: m })} />
+                    <CampoImporte etiqueta={`Importe base unitario (${l.moneda === "USD" ? "US$" : "$"})`} valor={l.base} onCambio={(v) => setLinea(i, { base: v })}
+                      error={err(`l${i}.base`) ?? (l.base.trim() ? analisis.errores[`l${i}.base`] ?? null : null)} />
+                  </div>
+                  <Casilla etiqueta={ROTULOS.agregarIvaCompra} marcada={l.iva} onCambio={(v) => setLinea(i, { iva: v })}
+                    ayuda="Marcalo si el importe base NO incluye el IVA: el costo de la línea es base × 1,21." />
+                  <p className="mt-1 text-xs text-white/60">
+                    {baseL === null || costoMoneda === null ? "Completá el importe para ver el costo." : (
+                      <>
+                        {formatoMoneda(baseL, l.moneda)}{l.iva ? <> + IVA {formatoMoneda(costoMoneda - baseL, l.moneda)} = {formatoMoneda(costoMoneda, l.moneda)}</> : " (sin IVA agregado)"} por unidad
+                        {l.moneda === "USD" ? (unitarioPesos !== null && cot ? <> → {formatoPesos(unitarioPesos)} a {formatoPesos(cot.venta)} por dólar</> : <> · sin cotización: no se puede pasar a pesos</>) : null}
+                      </>
+                    )}
+                  </p>
+                  <p className="mt-1 text-right text-sm text-white/60">Subtotal: <span className="font-bold tabular-nums text-white">{cant !== null && unitarioPesos !== null ? formatoPesos(cant * unitarioPesos) : "—"}</span></p>
                 </li>
               );
             })}
           </ul>
         </Seccion>
 
+        {/* Dólar del presupuesto */}
+        {hayDolares || dto?.cotizacion ? (
+          <Seccion titulo="Dólar del presupuesto" acciones={editable && hayDolares && dto?.cotizacion && !cambioCot ? (
+            <Boton onClick={() => setActualizandoDolar(true)}><RefreshCw className="h-4 w-4" aria-hidden />Actualizar dólar del presupuesto</Boton>
+          ) : undefined}>
+            <DolarDelPresupuesto usada={usada} dto={dto} referencia={referenciaDolar} hayDolares={hayDolares} editable={editable}
+              onUsarAnterior={(c) => setCambioCot({ cot: c, confirmada: true })} onDeshacer={() => setCambioCot(null)} />
+          </Seccion>
+        ) : null}
+
         {/* Traslado e instalación */}
         <Seccion titulo="Traslado e instalación">
-          <p className="mb-3 text-xs text-white/55">El costo estimado siempre suma a los costos. Lo que se cobra al cliente puede ir incluido en el precio o como importe fijo: el fijo es parte del precio total, no se suma encima.</p>
+          <p className="mb-3 text-xs text-white/55">El costo estimado siempre suma a los costos. Lo que se cobra al cliente puede ir incluido en el precio o como importe fijo: el fijo es parte del precio de venta sin IVA, no se suma encima.</p>
           <div className="grid gap-4 md:grid-cols-2">
             {(["traslado", "instalacion"] as const).map((k) => {
               const s = form[k];
@@ -365,8 +453,8 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
                       </button>
                     ))}
                   </div>
-                  {s.fijo ? <CampoImporte etiqueta="Importe cobrado al cliente ($)" valor={s.cobro} onCambio={(v) => set({ [k]: { ...s, cobro: v } } as Partial<Form>)}
-                    error={err(`${k}.cobro`)} ayuda="0 = sin cargo para el cliente." /> : null}
+                  {s.fijo ? <CampoImporte etiqueta="Importe cobrado al cliente, sin IVA ($)" valor={s.cobro} onCambio={(v) => set({ [k]: { ...s, cobro: v } } as Partial<Form>)}
+                    error={err(`${k}.cobro`)} ayuda="0 = sin cargo para el cliente. Es parte del precio sin IVA." /> : null}
                 </div>
               );
             })}
@@ -378,22 +466,26 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-3">
               <CampoTexto etiqueta="Margen objetivo (%)" modo="decimal" valor={form.margen} onCambio={(v) => set({ margen: v })} max={6} error={errEscrito("margen", form.margen)}
-                ayuda="Ganancia sobre el precio TOTAL de venta (no recargo sobre el costo). De 0 a 90 %." />
-              <CampoImporte etiqueta={`${ROTULOS.precioFinal} ($, opcional)`} valor={form.precioFinal} onCambio={(v) => set({ precioFinal: v })} error={errEscrito("precioFinal", form.precioFinal)}
-                ayuda="Negociación, redondeo o ajuste. Vacío = se usa el precio objetivo." />
+                ayuda="Ganancia sobre el precio de venta SIN IVA (no recargo sobre el costo). De 0 a 90 %." />
+              <CampoImporte etiqueta={`${ROTULOS.precioFinal} SIN IVA ($, opcional)`} valor={form.precioFinal} onCambio={(v) => set({ precioFinal: v })} error={errEscrito("precioFinal", form.precioFinal)}
+                ayuda="Negociación, redondeo o ajuste, siempre sin IVA: el IVA de venta se calcula aparte. Vacío = se usa el precio objetivo." />
               {form.precioFinal && editable ? <Boton variante="fantasma" onClick={() => set({ precioFinal: "" })}>Usar el precio objetivo</Boton> : null}
+              <Casilla etiqueta={ROTULOS.agregarIvaVenta} marcada={form.ivaVenta} onCambio={(v) => set({ ivaVenta: v })}
+                ayuda="Se suma aparte, una sola vez sobre todo el precio sin IVA (traslado e instalación incluidos). No cambia la ganancia ni el margen." />
             </div>
             <div>
-              {analisis.errorCalculo ? <Aviso tipo="error">{analisis.errorCalculo}</Aviso> : null}
+              {analisis.errorCalculo && !analisis.faltaCotizacion ? <Aviso tipo="error">{analisis.errorCalculo}</Aviso> : null}
+              {analisis.faltaCotizacion ? <Aviso tipo="error">Hay productos en dólares y no hay una cotización utilizable: mirá «Dólar del presupuesto».</Aviso> : null}
               {c ? (
                 <dl className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-black/30 px-4 py-2">
-                  <Cifra etiqueta="Costos totales estimados" valor={pesos(c.costoTotal)} ayuda={`Componentes ${pesos(c.costoLineas)} · traslado e instalación ${pesos(c.costoServicios)}`} />
-                  <Cifra etiqueta={ROTULOS.precioObjetivo} valor={pesos(c.precioObjetivo)} ayuda={`${ROTULOS.gananciaObjetivo}: ${pesos(c.precioObjetivo - c.costoTotal)}`} />
+                  <Cifra etiqueta="Costos totales estimados" valor={pesos(c.costoTotal)}
+                    ayuda={`Componentes ${pesos(c.costoLineas)} · traslado e instalación ${pesos(c.costoServicios)}${analisis.ivaCompra > 0 ? ` · incluye IVA de compra ${pesos(analisis.ivaCompra)}` : ""}`} />
+                  <Cifra etiqueta={`${ROTULOS.precioObjetivo} (sin IVA)`} valor={pesos(c.precioObjetivo)} ayuda={`${ROTULOS.gananciaObjetivo}: ${pesos(c.precioObjetivo - c.costoTotal)}`} />
                   {c.conPrecioFinal ? (
-                    <Cifra etiqueta={ROTULOS.precioFinal} valor={pesos(c.precioTotal)}
+                    <Cifra etiqueta={`${ROTULOS.precioFinal} (sin IVA)`} valor={pesos(c.precioTotal)}
                       ayuda={`${ROTULOS.diferenciaObjetivo}: ${c.precioTotal - c.precioObjetivo > 0 ? "+" : ""}${pesos(c.precioTotal - c.precioObjetivo)}`} />
                   ) : null}
-                  <Cifra etiqueta={ROTULOS.gananciaEsperada} valor={pesos(c.ganancia)} tono={c.ganancia < 0 ? "rojo" : undefined} />
+                  <Cifra etiqueta={ROTULOS.gananciaEsperada} valor={pesos(c.ganancia)} tono={c.ganancia < 0 ? "rojo" : undefined} ayuda="Precio de venta sin IVA − costos." />
                   <Cifra etiqueta={ROTULOS.margenResultante} valor={formatoMargen(c.margenDecimas)} fuerte tono={c.avisos.includes("perdida") ? "rojo" : c.avisos.includes("bajo_objetivo") ? "ambar" : undefined} />
                 </dl>
               ) : !analisis.errorCalculo ? (
@@ -407,15 +499,22 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
                   {c.avisos.map((a) => <li key={a}><Aviso tipo={a === "perdida" ? "error" : a === "sin_costos" ? "info" : "alerta"}>{TEXTO_AVISO[a]}</Aviso></li>)}
                 </ul>
               ) : null}
-              {c && hayFijos ? (
+              {c ? (
                 <div className="mt-3 rounded-2xl border border-white/10 bg-black/30 px-4 py-2">
-                  <p className="pt-1 text-xs font-bold uppercase tracking-wide text-white/50">Composición para el cliente</p>
+                  <p className="pt-1 text-xs font-bold uppercase tracking-wide text-white/50">Para el cliente</p>
                   <dl className="divide-y divide-white/10">
-                    <Cifra etiqueta="Equipos y otros conceptos" valor={pesos(c.precioEquipos)} />
-                    {form.traslado.fijo ? <Cifra etiqueta="Traslado" valor={pesos(leerImporte(form.traslado.cobro) ?? 0)} /> : null}
-                    {form.instalacion.fijo ? <Cifra etiqueta="Instalación" valor={pesos(leerImporte(form.instalacion.cobro) ?? 0)} /> : null}
-                    <Cifra etiqueta="Total" valor={pesos(c.precioTotal)} fuerte />
+                    {hayFijos ? (
+                      <>
+                        <Cifra etiqueta="Equipos y otros conceptos" valor={pesos(c.precioEquipos)} />
+                        {form.traslado.fijo ? <Cifra etiqueta="Traslado" valor={pesos(leerImporte(form.traslado.cobro) ?? 0)} /> : null}
+                        {form.instalacion.fijo ? <Cifra etiqueta="Instalación" valor={pesos(leerImporte(form.instalacion.cobro) ?? 0)} /> : null}
+                      </>
+                    ) : null}
+                    <Cifra etiqueta={ROTULOS.ventaSinIva} valor={pesos(c.precioTotal)} />
+                    <Cifra etiqueta={`${ROTULOS.ivaVenta} (21 %)`} valor={c.ivaVenta > 0 ? pesos(c.ivaVenta) : "No se agrega"} />
+                    <Cifra etiqueta={ROTULOS.totalCliente} valor={pesos(c.totalCliente)} fuerte />
                   </dl>
+                  {c.ivaVenta > 0 ? <p className="pb-2 text-xs text-white/50">IVA de venta separado, como referencia para cobrar: no es una liquidación de impuestos.</p> : null}
                 </div>
               ) : null}
             </div>
@@ -457,7 +556,7 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
                   <Link href={`/admin/ventas-alquileres/ventas/${v.id}`} className="font-semibold underline hover:text-white">
                     {v.anulada ? "Venta anulada" : "Ver la venta"}
                   </Link>
-                  <span className="text-white/55"> · {fechaDia(v.fecha)} · {pesos(v.importeAcordado)}{v.anulada ? " · conserva las referencias de cuando se vendió" : ""}</span>
+                  <span className="text-white/55"> · {fechaDia(v.fecha)} · {pesos(v.importeAcordado)} sin IVA{v.anulada ? " · conserva las referencias de cuando se vendió" : ""}</span>
                 </li>
               ))}
             </ul>
@@ -471,8 +570,8 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
           <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 md:px-4">
             <div className="min-w-0 text-sm">
-              <p className="text-white/55">{c?.conPrecioFinal ? ROTULOS.precioFinal : ROTULOS.precioObjetivo}</p>
-              <p className="truncate font-black tabular-nums text-white">{c ? `${pesos(c.precioTotal)} · ${formatoMargen(c.margenDecimas)}` : "—"}</p>
+              <p className="text-white/55">{c && c.ivaVenta > 0 ? "Total al cliente (con IVA)" : c?.conPrecioFinal ? `${ROTULOS.precioFinal} (sin IVA)` : `${ROTULOS.precioObjetivo} (sin IVA)`}</p>
+              <p className="truncate font-black tabular-nums text-white">{c ? `${pesos(c.totalCliente)} · ${formatoMargen(c.margenDecimas)}` : "—"}</p>
             </div>
             <Boton variante="primario" onClick={() => void guardar()} cargando={ocupado === "guardar"} disabled={!!ocupado || (!!id && !sucio)}>
               {id ? (sucio ? "Guardar cambios" : "Guardado") : "Guardar borrador"}
@@ -481,7 +580,14 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
         </div>
       ) : null}
 
-      {catalogoAbierto ? <SelectorCatalogo onCerrar={() => setCatalogoAbierto(false)} onElegir={agregarDelCatalogo} /> : null}
+      {catalogoAbierto ? (
+        <SelectorCatalogo libres={LINEAS_MAXIMAS - form.lineas.length} referencia={referenciaDolar}
+          onCerrar={() => setCatalogoAbierto(false)} onAgregar={agregarDelCatalogo} />
+      ) : null}
+      {actualizandoDolar && dto?.cotizacion ? (
+        <ActualizarDolar form={form} fija={dto.cotizacion} referencia={referenciaDolar} onCerrar={() => setActualizandoDolar(false)}
+          onAplicar={(c, confirmada) => { setCambioCot({ cot: c, confirmada }); setActualizandoDolar(false); }} />
+      ) : null}
       {vender && dto ? (
         <RegistrarVenta presupuesto={dto} onCerrar={() => setVender(false)}
           onVendida={(venta) => router.push(`/admin/ventas-alquileres/ventas/${venta.id}`)}
@@ -512,22 +618,168 @@ export default function EditorPresupuesto({ id }: { id: string | null }) {
   );
 }
 
-// ── Selector del catálogo (copia nombre, categoría y costo a la línea) ─────
-function SelectorCatalogo({ onCerrar, onElegir }: { onCerrar: () => void; onElegir: (l: Omit<Linea, "key">) => void }) {
+// ── Dólar del presupuesto ──────────────────────────────────────────────────
+function DolarDelPresupuesto({ usada, dto, referencia, hayDolares, editable, onUsarAnterior, onDeshacer }: {
+  usada: CotizacionUsada | null; dto: PresupuestoDto | null; referencia: EstadoReferencia; hayDolares: boolean; editable: boolean;
+  onUsarAnterior: (c: CotizacionDto) => void; onDeshacer: () => void;
+}) {
+  const ref = referencia.respuesta;
+  if (usada?.tipo === "nueva") {
+    // Todavía no fijada: la referencia de hoy (con «Actualizar cotización») es la que se fija al guardar.
+    return (
+      <div className="space-y-2">
+        <ReferenciaCotizacion r={referencia} titulo="Dólar que se fija al guardar" />
+        <p className="text-xs text-white/55">Al guardar, este dólar queda fijado para todas las líneas en dólares del presupuesto. Después el dólar de hoy no lo cambia solo.</p>
+      </div>
+    );
+  }
+  if (usada) {
+    const texto = {
+      fija: "Fijado en este presupuesto para todas sus líneas en dólares. El dólar de hoy no lo cambia solo.",
+      cambio: usada.confirmar && dto?.cotizacion?.id !== usada.cot.id && usada.cot.id === ref?.cotizacion?.id && ref?.estado === "anterior"
+        ? "Elegiste usar la última cotización válida (DolarHoy no responde). Se aplica a todas las líneas en dólares al guardar."
+        : "Dólar nuevo elegido: se aplica a todas las líneas en dólares al guardar.",
+    }[usada.tipo];
+    return (
+      <div className="space-y-2 text-sm text-white/70">
+        <p><TextoCotizacion c={usada.cot} /></p>
+        <p className="text-xs text-white/55">{texto}</p>
+        {usada.tipo === "fija" && dto?.cotizacionAnterior ? <p className="text-xs text-amber-200">Se usó la última cotización válida, con confirmación (la fuente no respondía).</p> : null}
+        {usada.tipo === "cambio" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {dto?.cotizacion ? <span className="text-xs text-white/55">Antes: {formatoPesos(dto.cotizacion.venta)} por dólar.</span> : null}
+            {editable ? <Boton variante="fantasma" onClick={onDeshacer}>Deshacer</Boton> : null}
+          </div>
+        ) : null}
+        {!hayDolares && usada.tipo === "fija" ? <p className="text-xs text-white/50">Hoy no tiene líneas en dólares: si agregás alguna, usa este dólar.</p> : null}
+      </div>
+    );
+  }
+  // Sin cotización utilizable para un presupuesto que todavía no fijó una.
+  return (
+    <div className="space-y-2">
+      <ReferenciaCotizacion r={referencia} />
+      {ref?.estado === "anterior" && ref.cotizacion && editable ? (
+        <Aviso tipo="alerta" titulo="¿Usar la última cotización válida?" acciones={<Boton variante="primario" onClick={() => onUsarAnterior(ref.cotizacion!)}>Usar la última cotización válida</Boton>}>
+          DolarHoy no responde. Podés presupuestar con la última válida ({formatoPesos(ref.cotizacion.venta)} por dólar, consultada antes): queda registrado que no estaba actualizada.
+        </Aviso>
+      ) : null}
+      {hayDolares && ref?.estado !== "anterior" ? (
+        <p className="text-sm text-red-300">Sin cotización utilizable, las líneas en dólares no se pueden calcular. Actualizá la cotización o dejá solo productos en pesos.</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** «Actualizar dólar del presupuesto»: la cotización nueva, el efecto sobre los totales y aplicarla a todas las líneas en dólares. */
+function ActualizarDolar({ form, fija, referencia, onCerrar, onAplicar }: {
+  form: Form; fija: CotizacionDto; referencia: EstadoReferencia; onCerrar: () => void; onAplicar: (c: CotizacionDto, confirmada: boolean) => void;
+}) {
+  const ref = referencia.respuesta;
+  const nueva = ref?.cotizacion ?? null;
+  const [confirmo, setConfirmo] = useState(false);
+  const antes = analizar(form, fija.venta).calculo;
+  const despues = nueva ? analizar(form, nueva.venta).calculo : null;
+  const misma = !!nueva && nueva.id === fija.id;
+  const anterior = ref?.estado === "anterior";
+  const puede = !!nueva && !!despues && !misma && (!anterior || confirmo);
+  const fila = (t: string, a: number | null | undefined, d: number | null | undefined, fuerte = false) => (
+    <tr className={fuerte ? "font-bold" : undefined}>
+      <th scope="row" className="py-1.5 pr-2 text-left font-normal text-white/70">{t}</th>
+      <td className="py-1.5 text-right tabular-nums">{a === null || a === undefined ? "—" : formatoPesos(a)}</td>
+      <td className="py-1.5 pl-2 text-right tabular-nums">{d === null || d === undefined ? "—" : formatoPesos(d)}</td>
+    </tr>
+  );
+  return (
+    <Panel titulo="Actualizar dólar del presupuesto" onCerrar={onCerrar} ancho="max-w-lg"
+      pie={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Boton onClick={onCerrar}>Cancelar</Boton>
+          <Boton variante="primario" disabled={!puede} onClick={() => nueva && onAplicar(nueva, anterior)}>Aplicar a todas las líneas en dólares</Boton>
+        </div>
+      }>
+      <div className="space-y-3 text-sm">
+        <ReferenciaCotizacion r={referencia} titulo="Dólar de hoy" />
+        <p className="text-white/70">Dólar del presupuesto: <TextoCotizacion c={fija} /></p>
+        {misma ? <Aviso tipo="info">El dólar de hoy es el mismo que ya usa el presupuesto: no hay nada que actualizar.</Aviso> : null}
+        {nueva && despues && antes && !misma ? (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs uppercase tracking-wide text-white/50">
+                <th className="py-1 text-left font-bold">Efecto</th><th className="py-1 text-right font-bold">Hoy</th><th className="py-1 pl-2 text-right font-bold">Con el nuevo</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/10">
+              {fila("Dólar (por US$)", fija.venta, nueva.venta)}
+              {fila("Costos totales", antes.costoTotal, despues.costoTotal)}
+              {fila(form.precioFinal.trim() ? "Precio final sin IVA" : "Precio objetivo sin IVA", antes.precioTotal, despues.precioTotal)}
+              {fila("IVA de venta", antes.ivaVenta, despues.ivaVenta)}
+              {fila("Total al cliente", antes.totalCliente, despues.totalCliente, true)}
+              {fila("Ganancia esperada", antes.ganancia, despues.ganancia)}
+            </tbody>
+          </table>
+        ) : null}
+        {form.precioFinal.trim() && !misma ? <p className="text-xs text-amber-200">El precio final es manual (sin IVA) y no cambia solo: revisalo después de actualizar el dólar.</p> : null}
+        {anterior && nueva && !misma ? (
+          <Casilla etiqueta="Usar la última cotización válida, aunque no esté actualizada" marcada={confirmo} onCambio={setConfirmo}
+            ayuda="DolarHoy no responde ahora: queda registrado en el presupuesto." />
+        ) : null}
+        {!nueva ? <p className="text-red-300">No hay una cotización disponible para actualizar.</p> : null}
+        <p className="text-xs text-white/50">Se aplica a todas las líneas en dólares al guardar el presupuesto. Las líneas en pesos no cambian.</p>
+      </div>
+    </Panel>
+  );
+}
+
+// ── Selector del catálogo: varios a la vez, copiando nombre, moneda, base e IVA ─
+function SelectorCatalogo({ libres, referencia, onCerrar, onAgregar }: {
+  libres: number; referencia: EstadoReferencia; onCerrar: () => void; onAgregar: (l: Omit<Linea, "key">[]) => void;
+}) {
   const [cat, setCat] = useState<CatalogoDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [elegidas, setElegidas] = useState<ReadonlySet<string>>(new Set());
+  const agregando = useRef(false);
+  const [listo, setListo] = useState(false);
   useEffect(() => {
     void pedir<CatalogoDto>("/api/admin/ventas-alquileres/catalogo").then((r) => (r.ok ? setCat(r.data) : setError(r.error)));
   }, []);
   const categorias = cat?.categorias.filter((c) => c.activa) ?? [];
+  const n = elegidas.size;
+  const cot = referencia.respuesta?.cotizacion ?? null;
+  const alternar = (id: string) => setElegidas((s) => {
+    const x = new Set(s);
+    if (x.has(id)) x.delete(id);
+    else x.add(id);
+    return x;
+  });
+  const agregar = () => {
+    // Doble toque: la primera vez agrega y cierra; las siguientes no hacen nada.
+    if (agregando.current || !cat || n === 0 || n > libres) return;
+    agregando.current = true;
+    setListo(true);
+    onAgregar(lineasDesdeCatalogo(cat, elegidas).map((l) => ({
+      categoria: l.categoria, opcionId: l.opcionId, descripcion: l.descripcion, cantidad: "1", moneda: l.moneda, base: textoEditable(l.importeBase), iva: l.ivaCompra,
+    })));
+  };
   return (
-    <Panel titulo="Agregar del catálogo" onCerrar={onCerrar}>
+    <Panel titulo="Agregar del catálogo" onCerrar={onCerrar}
+      pie={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-white/60" aria-live="polite">{n === 0 ? "Elegí uno o varios." : n === 1 ? "1 elegido" : `${n} elegidos`}{n > libres ? ` · entran ${libres} más` : ""}</p>
+          <div className="flex gap-2">
+            <Boton onClick={onCerrar}>Cancelar</Boton>
+            <Boton variante="primario" onClick={agregar} disabled={n === 0 || n > libres || listo} cargando={listo}>Agregar seleccionados ({n})</Boton>
+          </div>
+        </div>
+      }>
       {error ? <Aviso tipo="error">{error}</Aviso> : null}
       {!cat && !error ? <Cargando texto="Cargando el catálogo…" /> : null}
       {cat && categorias.length === 0 ? (
         <Aviso tipo="info">El catálogo está vacío. <Link href="/admin/ventas-alquileres/catalogo" className="underline">Cargá categorías y opciones</Link> o agregá un concepto manual.</Aviso>
       ) : null}
-      <p className="mb-3 text-xs text-white/55">Se copia el nombre y el costo de hoy: después lo podés ajustar en el presupuesto, y los cambios del catálogo no lo modifican.</p>
+      <p className="mb-3 text-xs text-white/55">
+        Marcá los que quieras, de una o varias categorías, y agregalos juntos (cantidad 1, editable después). Se copian nombre, moneda, importe e IVA de hoy: después los podés ajustar en el presupuesto y los cambios del catálogo no lo modifican.
+      </p>
       <div className="space-y-4">
         {categorias.map((c) => {
           const opciones = cat!.opciones.filter((o) => o.categoriaId === c.id && o.activa);
@@ -536,18 +788,27 @@ function SelectorCatalogo({ onCerrar, onElegir }: { onCerrar: () => void; onEleg
               <h3 className="mb-2 text-sm font-black uppercase tracking-wide text-white/70">{c.nombre}</h3>
               {opciones.length === 0 ? <p className="text-sm text-white/45">Sin opciones activas.</p> : null}
               <ul className="space-y-2">
-                {opciones.map((o) => (
-                  <li key={o.id}>
-                    <button type="button" onClick={() => onElegir({ categoria: c.nombre, opcionId: o.id, descripcion: o.nombre, cantidad: "1", costo: textoEditable(o.costo) })}
-                      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-left hover:border-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-400">
-                      <span className="min-w-0">
-                        <span className="block font-semibold">{o.nombre}</span>
-                        <span className="block text-xs text-white/50">Costo actualizado el {diaDeInstante(o.costoActualizadoEn)}</span>
-                      </span>
-                      <span className="shrink-0 font-bold tabular-nums">{pesos(o.costo)}</span>
-                    </button>
-                  </li>
-                ))}
+                {opciones.map((o) => {
+                  const marcada = elegidas.has(o.id);
+                  return (
+                    <li key={o.id}>
+                      <label className={cx("flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl border bg-black/40 px-3 py-2 text-left hover:border-white/40",
+                        marcada ? "border-red-500" : "border-white/10")}>
+                        <input type="checkbox" checked={marcada} onChange={() => alternar(o.id)} className="h-5 w-5 shrink-0 accent-red-600" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold">{o.nombre}</span>
+                          <span className="block text-xs text-white/50">
+                            {o.ivaCompra ? `${formatoMoneda(o.importeBase, o.moneda)} + IVA 21 %` : "Sin IVA agregado"} · precio actualizado el {diaDeInstante(o.costoActualizadoEn)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block font-bold tabular-nums">{formatoMoneda(o.costo, o.moneda)}</span>
+                          {o.moneda === "USD" ? <span className="block text-xs text-white/50 tabular-nums">{cot ? `≈ ${formatoPesos(aPesos(o.costo, cot.venta))}` : "sin cotización"}</span> : null}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           );

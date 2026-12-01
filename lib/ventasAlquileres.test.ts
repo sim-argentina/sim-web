@@ -406,8 +406,10 @@ function main() {
     assert.equal(V.margenDecimas(-1, 2000), -1);
     assert.equal(V.margenDecimas(1, 2001), 0);
     assert.equal(V.margenDecimas(5, 0), null);
-    assert.match(V.NOTA_IMPORTES, /no se calculan ni discriminan impuestos/);
-    assert.match(V.NOTA_IMPORTES, /mismo criterio para costos y precios/);
+    // Desde IVA y dólares: el único impuesto es el 21 % donde se marca, y no es una liquidación.
+    assert.match(V.NOTA_IMPORTES, /tal como los cargás/);
+    assert.match(V.NOTA_IMPORTES, /21 % de IVA donde marcás «Agregar IVA»/);
+    assert.match(V.NOTA_IMPORTES, /no una liquidación de impuestos/);
     assert.equal(V.TEXTO_ESTADO.venta.finalizada, "Finalizada");
     assert.equal(V.TEXTO_ESTADO.alquiler.finalizada, "Finalizado");
   }

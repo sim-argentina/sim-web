@@ -5,6 +5,9 @@
 // final (finalizadas) y el provisional (en curso) van siempre separados. Lo esperado y lo real se
 // comparan sobre el MISMO conjunto: las finalizadas con costo estimado (esperado.finalizadas). Las
 // en curso no se comparan: su resultado depende de los costos registrados hasta el momento.
+// Ventas: venta sin IVA (la base de los resultados), IVA de venta y total al cliente por separado;
+// lo cobrado y el pendiente van contra el total. Todo en pesos (los dólares ya se pasaron a pesos
+// con la cotización de cada presupuesto).
 
 import type { ReactNode } from "react";
 import { ROTULOS, formatoMargen, formatoPesos, type Resumen, type TipoOperacion } from "@/lib/ventasAlquileres";
@@ -38,8 +41,20 @@ export function ResumenOperaciones({ tipo, resumen: r }: { tipo: TipoOperacion; 
     <section aria-label="Resumen de lo listado" className="space-y-2">
       <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Tarjeta titulo={n.varios[0].toUpperCase() + n.varios.slice(1)} valor={r.cantidad} detalle={`${r.finalizadas} ${r.finalizadas === 1 ? n.fin : n.finVarios} · ${r.enCurso} en curso`} />
-        <Tarjeta titulo="Importe acordado" valor={pesos(r.acordado)} />
-        <Tarjeta titulo="Cobrado" valor={pesos(r.cobrado)} />
+        {tipo === "venta" ? (
+          <>
+            <Tarjeta titulo={ROTULOS.ventaSinIva} valor={pesos(r.acordado)} detalle="Base de los resultados" />
+            <Tarjeta titulo={ROTULOS.ivaVenta} valor={pesos(r.ivaVenta)} detalle={r.conIva ? `${r.conIva === 1 ? "1 venta" : `${r.conIva} ventas`} con IVA, separado` : "Ninguna con IVA"} />
+            <Tarjeta titulo="Total al cliente" valor={pesos(r.totalCliente)} />
+            <Tarjeta titulo={r.ivaVenta > 0 ? ROTULOS.totalCobrado : "Cobrado"} valor={pesos(r.cobrado)}
+              detalle={r.ivaVenta > 0 ? `${ROTULOS.cobradoSinIva}: ${pesos(r.cobradoSinIva)}` : undefined} />
+          </>
+        ) : (
+          <>
+            <Tarjeta titulo="Importe acordado" valor={pesos(r.acordado)} />
+            <Tarjeta titulo="Cobrado" valor={pesos(r.cobrado)} />
+          </>
+        )}
         <Tarjeta titulo="Pendiente de cobro" valor={pesos(r.pendiente)} tono={r.pendiente > 0 ? "ambar" : undefined}
           detalle={r.pendienteEnFinalizadas > 0 ? `${pesos(r.pendienteEnFinalizadas)} de ${r.finalizadas === 1 ? `${n.un} ${n.uno} ${n.fin}` : `${n.varios} ${n.finVarios}`}` : undefined} />
         <Tarjeta titulo="Costos reales" valor={pesos(r.costosReales)} />

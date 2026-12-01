@@ -5,6 +5,9 @@
 // sola transacción). Los cobros se registran, anulan y corrigen también con la operación
 // finalizada; los costos, solo en curso (para eso se reabre). Las altas y las correcciones
 // llevan una clave: si el resultado es incierto se reintenta con la MISMA y no se duplica.
+// Venta con IVA: los cobros van contra el total con IVA y cada cobro vigente muestra su parte de
+// venta y de IVA (proporcional, redondeada sobre lo acumulado: con todo cobrado cierra exacto).
+// Ese reparto NO se guarda: se calcula con el total actual y cambia si cambia el importe acordado.
 
 import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
@@ -12,7 +15,7 @@ import { Aviso, Boton, Dialogo, Panel, cx } from "@/app/admin/(panel)/interaccio
 import { hoyEnSim } from "@/lib/agenda";
 import { esFechaValida, formatoPesos, leerImporte, textoImporte, type TipoMovimiento, type TipoOperacion } from "@/lib/ventasAlquileres";
 import { fechaDia, pesos, textoEditable } from "@/lib/ventasAlquileresB1";
-import { mensajeOperacion, type MovimientoDto, type OperacionDto, type Permisos } from "@/lib/ventasAlquileresOperaciones";
+import { desgloseDeCobros, mensajeOperacion, type MovimientoDto, type OperacionDto, type Permisos } from "@/lib/ventasAlquileresOperaciones";
 import { enviar, nuevaClave } from "./api";
 import { CampoImporte, CampoTexto, NotaImportes, Seccion } from "./ui";
 
@@ -138,12 +141,13 @@ export function MovimientosOperacion({ op, permisos, onCambio, onRecargar }: {
     const visibles = verAnulados ? todos : vigentes;
     const total = tipo === "ingreso" ? c.cobrado : c.costosReales;
     const porId = new Map(todos.map((m) => [m.id, m]));
+    const partes = tipo === "ingreso" && c.ivaVenta > 0 ? new Map(desgloseDeCobros(op).map((d) => [d.id, d])) : null;
     return (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-black uppercase tracking-wide text-white/85">
             {TEXTO[tipo].varios} <span className="ml-1 font-semibold normal-case tracking-normal text-white/60 tabular-nums">{pesos(total)}</span>
-            {tipo === "ingreso" ? <span className="ml-2 text-xs font-semibold normal-case tracking-normal text-amber-200/90">pendiente {pesos(c.pendiente)}</span> : null}
+            {tipo === "ingreso" ? <span className="ml-2 text-xs font-semibold normal-case tracking-normal text-amber-200/90">pendiente {pesos(c.pendiente)}{c.ivaVenta > 0 ? " (sobre el total con IVA)" : ""}</span> : null}
           </h3>
           {puede(tipo) ? (
             <Boton onClick={() => abrir({ modo: "alta", tipo })} disabled={ocupado || (tipo === "ingreso" && c.pendiente === 0)}
@@ -168,6 +172,7 @@ export function MovimientosOperacion({ op, permisos, onCambio, onRecargar }: {
                       {original ? ` · corrige ${original.concepto} (${pesos(original.importe)})` : ""}
                       {m.anuladoEn ? ` · anulado: ${m.anuladoMotivo}` : ""}
                     </p>
+                    {partes?.get(m.id) ? <p className="text-xs text-white/45">reparto actual: venta {pesos(partes.get(m.id)!.base)} + IVA {pesos(partes.get(m.id)!.iva)}</p> : null}
                   </div>
                   <div className="ml-auto flex shrink-0 items-center gap-1">
                     <span className={cx("px-1 text-sm font-bold tabular-nums", m.anuladoEn && "line-through")}>{pesos(m.importe)}</span>
@@ -184,6 +189,11 @@ export function MovimientosOperacion({ op, permisos, onCambio, onRecargar }: {
             })}
           </ul>
         )}
+        {partes && partes.size ? (
+          <p className="text-xs text-white/50">
+            El reparto entre venta e IVA de cada cobro no se guarda: se calcula con el total actual (21/121 de cada cobro, redondeado sobre lo acumulado). Si cambia el importe acordado se recalcula y, por el redondeo, puede moverse un centavo; lo cobrado no cambia.
+          </p>
+        ) : null}
       </div>
     );
   };
@@ -229,7 +239,7 @@ export function MovimientosOperacion({ op, permisos, onCambio, onRecargar }: {
             <CampoTexto etiqueta="Concepto" obligatorio valor={form.concepto} onCambio={(v) => setForm({ ...form, concepto: v })} max={120} error={errores.concepto}
               placeholder={TEXTO[tipoAbierto].concepto} />
             <CampoImporte etiqueta="Importe ($)" obligatorio valor={form.importe} onCambio={(v) => setForm({ ...form, importe: v })} error={errores.importe}
-              ayuda={tipoAbierto === "ingreso" ? `Pendiente de cobro: ${pesos(c.pendiente + (abierto.modo === "corregir" ? abierto.mov.importe : 0))}${abierto.modo === "corregir" ? " (contando el que se corrige)" : ""}.` : undefined} />
+              ayuda={tipoAbierto === "ingreso" ? `Pendiente de cobro${c.ivaVenta > 0 ? " (con IVA)" : ""}: ${pesos(c.pendiente + (abierto.modo === "corregir" ? abierto.mov.importe : 0))}${abierto.modo === "corregir" ? " (contando el que se corrige)" : ""}.${c.ivaVenta > 0 ? " Cargá lo que pagó el cliente, con su IVA." : ""}` : undefined} />
             {abierto.modo === "corregir" ? (
               <CampoTexto etiqueta="Motivo de la corrección" obligatorio valor={form.motivo} onCambio={(v) => setForm({ ...form, motivo: v })} max={300} error={errores.motivo}
                 placeholder="Ej.: el importe era otro" />

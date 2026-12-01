@@ -8,16 +8,20 @@ Finanzas y de los demás circuitos comerciales.
 Producción desde `92417d5`. Registro: [publicacion.md](publicacion.md). Uso diario:
 [guia-de-uso.md](guia-de-uso.md).
 
+**IVA, productos en dólares y cotización:** implementado y verificado en local (rama
+`ventas-iva-usd`, commit local), sin push, sin migrar ni publicar. Ver [iva-usd.md](iva-usd.md).
+
 ## Decisiones aprobadas
 
 Diseño aprobado por el owner el 29/11/2026, con estas precisiones:
 
 1. **Margen sobre el precio TOTAL de venta**, no recargo sobre el costo. Los importes fijos de
    traslado e instalación forman parte de ese total: no se suman encima.
-2. **Importes tal como se cargan.** El módulo no calcula ni discrimina impuestos. La indicación
-   única para formularios y fichas es `NOTA_IMPORTES` (`lib/ventasAlquileres.ts`): «Importes tal
-   como los cargás: no se calculan ni discriminan impuestos. Usá el mismo criterio para costos y
-   precios.»
+2. **Importes tal como se cargan.** Cambió el 01/12/2026 con IVA y dólares (decisión 9): el único
+   impuesto que se calcula es el 21 % de IVA donde se marca «Agregar IVA». La indicación única para
+   formularios y fichas es `NOTA_IMPORTES` (`lib/ventasAlquileres.ts`): «Importes tal como los
+   cargás. Solo se suma el 21 % de IVA donde marcás «Agregar IVA»: es una referencia para
+   presupuestar y cobrar, no una liquidación de impuestos.»
 3. **Finalizar** significa que la operación terminó y sus costos reales están completos. No exige
    saldo cero ni bajar el importe acordado.
    - El saldo pendiente se muestra siempre, también en una operación finalizada.
@@ -52,6 +56,18 @@ Diseño aprobado por el owner el 29/11/2026, con estas precisiones:
    vuelve a editarse, la venta anulada conserva sus referencias; la nueva venta copia el presupuesto
    de ese momento. La «Diferencia respecto del precio objetivo» (acordado − precio objetivo) se
    conoce al vender y se muestra siempre; en los resúmenes se suma sobre todas las ventas listadas.
+9. **IVA y dólares** (pedido del 01/12/2026, después de publicar). Detalle en [iva-usd.md](iva-usd.md).
+   - **IVA de compra por producto:** «Agregar IVA (+21 %)» significa que el importe cargado no lo
+     incluye. Integra el costo; no se descuenta como crédito fiscal.
+   - **Productos en dólares:** se pasan a pesos con una cotización común por presupuesto (DolarHoy,
+     blue venta), que no cambia sola.
+   - **IVA de venta aparte:** precio sin IVA, IVA y total al cliente. La ganancia y el margen usan
+     el precio sin IVA; los cobros y el pendiente, el total.
+   - **Ventas:** `importe_acordado` es la venta sin IVA.
+   - **IVA fijo con cobros** (revisión final): con cobros vigentes, el IVA de venta no se agrega
+     ni se quita (`iva_con_cobros`, en la RPC y en el trigger). El importe acordado se sigue
+     ajustando con sus reglas; el reparto de cada cobro entre venta e IVA se calcula, no se guarda.
+   - **Datos anteriores:** quedan en pesos y sin IVA, con los mismos importes.
 
 ## Fórmulas
 
@@ -214,7 +230,7 @@ Códigos de error, para mapear en B1:
 | `*_no_encontrado/a` | P0002 | 404 | `presupuesto_no_encontrado` |
 | `version_desactualizada` | 40001 | 409 | otra pestaña guardó antes |
 | `nombre_repetido` | 23505 | 409 | categoría u opción con el mismo nombre |
-| reglas de estado | 55000 | 409 | `presupuesto_no_editable`, `presupuesto_no_vendible`, `presupuesto_incompleto`, `transicion_invalida`, `operacion_finalizada`, `operacion_anulada`, `operacion_con_movimientos`, `cobro_supera_acordado`, `cobro_supera_pendiente`, `acordado_menor_que_cobrado`, `servicios_superan_total`, `categoria_no_disponible`, `sin_cambio`, `movimiento_anulado` (B2: ya anulado o corregido) |
+| reglas de estado | 55000 | 409 | `presupuesto_no_editable`, `presupuesto_no_vendible`, `presupuesto_incompleto`, `transicion_invalida`, `operacion_finalizada`, `operacion_anulada`, `operacion_con_movimientos`, `cobro_supera_acordado`, `cobro_supera_pendiente`, `acordado_menor_que_cobrado`, `iva_con_cobros` (IVA de venta con cobros vigentes), `servicios_superan_total`, `categoria_no_disponible`, `sin_cambio`, `movimiento_anulado` (B2: ya anulado o corregido) |
 | `clave_reutilizada` | 22023 | 409 | la misma clave para otra cosa |
 
 ## Resúmenes
@@ -284,6 +300,7 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 | B2 | Eventos de alquiler: ficha, ingresos y costos (con corrección), finalizar, reabrir y anular, resumen y listado. Componentes compartidos para B3. Guía: [b2-alquileres.md](b2-alquileres.md) | Commit local `3c74414`; sin push ni migrar |
 | B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado. Guía: [b3-ventas.md](b3-ventas.md) | Commit local `8c4fc0f`; sin push ni migrar |
 | B4 | Revisión final, build de producción, QA en escritorio y 375 px, integración con `origin/main`, migración validada, guía de uso y publicación ([publicacion.md](publicacion.md), [guia-de-uso.md](guia-de-uso.md)) | Publicado el 01/12/2026: `main` en `92417d5`, SQL migrado en SIM WEB ([publicacion.md](publicacion.md)) |
+| IVA y USD | IVA de compra por producto, productos en dólares con la cotización de DolarHoy, selección múltiple del catálogo e IVA de venta, con migración incremental ([iva-usd.md](iva-usd.md)) | Implementado y verificado en local; commit local, sin push, sin migrar ni publicar |
 
 ## Limitaciones conocidas
 
