@@ -197,8 +197,8 @@ async function main() {
     }
     assert.match(leer("app/admin/(panel)/ventas-alquileres/alquileres/[id]/page.tsx"), /const \{ id \} = await params;/, "params es una promesa (Next 16)");
     const nav = leer("components/ventas-alquileres/Nav.tsx");
-    assert.match(nav, /texto: "Alquileres", disponible: true/, "Alquileres habilitado");
-    assert.match(nav, /texto: "Ventas", disponible: true/, "Ventas llegó en B3");
+    for (const s of ["Ventas", "Presupuestos", "Catálogo", "Alquileres"]) assert.match(nav, new RegExp(`texto: "${s}"`), `navegación: ${s}`);
+    assert.ok(!/próximamente|disponible/i.test(nav), "todas las secciones disponibles, sin «próximamente»");
     const rutas: Record<string, string[]> = {
       "app/api/admin/ventas-alquileres/alquileres/route.ts": ["va_alquiler_crear"],
       "app/api/admin/ventas-alquileres/operaciones/[id]/route.ts": ["va_operacion_gestionar"],

@@ -5,7 +5,7 @@ import { ACCIONES_ESTADO, mensajeError, type AccionEstado } from "@/lib/ventasAl
 // Ventas y alquileres · cambio de estado de un presupuesto (B1). Solo admin.
 // POST { accion, version } para enviar, volver_borrador, descartar o reabrir;
 // POST { accion: "duplicar", clave } devuelve el presupuesto NUEVO (idempotente por clave).
-// Registrar la venta no está acá: llega en B3 por su propia ruta.
+// Registrar la venta no está acá: tiene su propia ruta, presupuestos/[id]/venta.
 
 type Contexto = { params: Promise<{ id: string }> };
 const invalida = () => json({ error: mensajeError("datos_invalidos:datos"), codigo: "datos_invalidos:datos" }, 400);

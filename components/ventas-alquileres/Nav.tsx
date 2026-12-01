@@ -4,25 +4,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 // Navegación del módulo: Ventas, Presupuestos y Catálogo (venta de simuladores) y Alquileres.
-// Todas las secciones están disponibles desde B3; «disponible» queda para las que vengan.
-const SECCIONES: ReadonlyArray<{ href: string; texto: string; disponible: boolean; grupo: "venta" | "alquiler" }> = [
-  { href: "/admin/ventas-alquileres/ventas", texto: "Ventas", disponible: true, grupo: "venta" },
-  { href: "/admin/ventas-alquileres/presupuestos", texto: "Presupuestos", disponible: true, grupo: "venta" },
-  { href: "/admin/ventas-alquileres/catalogo", texto: "Catálogo", disponible: true, grupo: "venta" },
-  { href: "/admin/ventas-alquileres/alquileres", texto: "Alquileres", disponible: true, grupo: "alquiler" },
+const SECCIONES: ReadonlyArray<{ href: string; texto: string; grupo: "venta" | "alquiler" }> = [
+  { href: "/admin/ventas-alquileres/ventas", texto: "Ventas", grupo: "venta" },
+  { href: "/admin/ventas-alquileres/presupuestos", texto: "Presupuestos", grupo: "venta" },
+  { href: "/admin/ventas-alquileres/catalogo", texto: "Catálogo", grupo: "venta" },
+  { href: "/admin/ventas-alquileres/alquileres", texto: "Alquileres", grupo: "alquiler" },
 ];
 
 export default function NavVentasAlquileres() {
   const pathname = usePathname();
   const chip = (s: (typeof SECCIONES)[number]) => {
-    if (!s.disponible) {
-      return (
-        <span key={s.href} aria-disabled="true" title="Próximamente"
-          className="inline-flex min-h-11 cursor-not-allowed items-center gap-1.5 rounded-xl border border-dashed border-white/10 px-4 py-2.5 text-sm font-bold text-white/35">
-          {s.texto}<span className="text-[11px] font-semibold uppercase tracking-wide">· próximamente</span>
-        </span>
-      );
-    }
     const activa = pathname === s.href || pathname.startsWith(`${s.href}/`);
     return (
       <Link key={s.href} href={s.href} aria-current={activa ? "page" : undefined}

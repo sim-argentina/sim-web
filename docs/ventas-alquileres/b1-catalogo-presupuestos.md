@@ -2,7 +2,7 @@
 
 Administración carga el catálogo con sus costos, arma presupuestos con componentes copiados del
 catálogo y conceptos manuales, y los lleva por sus estados: borrador, enviado y descartado. Registrar
-la venta llega en B3; los eventos de alquiler, en B2.
+la venta llegó en B3 ([b3-ventas.md](b3-ventas.md)); los eventos de alquiler, en B2.
 
 **Estado (29/11/2026):** implementado y verificado en local (base `sim-web-pruebas` y Next local).
 Sin push, sin migrar y sin publicar. Diseño y fórmulas: [diseno.md](diseno.md).
@@ -24,14 +24,14 @@ Solo administrador, en tres capas, como el CRM:
 
 | Ruta | Qué hace |
 |---|---|
-| `/admin/ventas-alquileres` | Lleva a Presupuestos. En B3 pasará a Ventas. |
+| `/admin/ventas-alquileres` | Lleva a Ventas (desde B3; en B1 llevaba a Presupuestos). |
 | `/admin/ventas-alquileres/presupuestos` | Listado con filtros. |
 | `/admin/ventas-alquileres/presupuestos/nuevo` | Editor de un presupuesto nuevo; se crea como borrador al guardar. |
 | `/admin/ventas-alquileres/presupuestos/[id]` | Editor: editable en borrador y enviado, solo lectura vendido o descartado. |
 | `/admin/ventas-alquileres/catalogo` | Categorías y opciones. |
 
 **Navegación.** Las secciones son Ventas · Presupuestos · Catálogo | Alquileres. Ventas y Alquileres
-se ven como «próximamente» y no se abren hasta B3 y B2.
+se veían como «próximamente» en B1; desde B2 y B3 están disponibles y ya no queda ninguno.
 
 **Listado de presupuestos**
 - Filtros: estado (Borrador, Enviado, Vendido, Descartado), período por fecha del presupuesto
@@ -60,7 +60,7 @@ se ven como «próximamente» y no se abren hasta B3 y B2.
 - *Barra fija abajo:* el precio y el margen, y «Guardar borrador» / «Guardar cambios» / «Guardado».
 - *Estado:* las acciones de cada estado (enviar, volver a borrador, descartar con confirmación,
   reabrir, duplicar). Con cambios sin guardar, las acciones quedan deshabilitadas con un aviso.
-  «Registrar venta · próximamente» está deshabilitado (B3).
+  «Registrar venta» se habilitó en B3 (borrador y enviado, con costos cargados).
 - *Conflictos:* si otra pestaña o dispositivo guardó antes, el mensaje lo dice y ofrece «Recargar la
   última versión», con confirmación si hay cambios locales.
 - *Resultado incierto* (sin respuesta o 5xx): el alta y la duplicación se reintentan con la **misma**
@@ -173,4 +173,4 @@ los tres escenarios.
 - Sin historial de versiones del presupuesto (decisión de esta etapa).
 - El orden del catálogo no es atómico (ver «Ordenar»).
 - Los filtros del listado ocupan bastante alto en el celular; el listado queda debajo.
-- Registrar la venta (B3) y los eventos de alquiler (B2) no están.
+- (Resuelto) Registrar la venta y los eventos de alquiler llegaron en B3 y B2.
