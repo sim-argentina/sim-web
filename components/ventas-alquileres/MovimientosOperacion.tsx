@@ -159,8 +159,9 @@ export function MovimientosOperacion({ op, permisos, onCambio, onRecargar }: {
             {visibles.map((m) => {
               const original = m.reemplazaId ? porId.get(m.reemplazaId) : undefined;
               return (
-                <li key={m.id} className={cx("flex flex-wrap items-start justify-between gap-2 px-3 py-2.5", m.anuladoEn && "opacity-60")}>
-                  <div className="min-w-0 flex-1">
+                <li key={m.id} className={cx("flex flex-wrap items-start justify-between gap-x-2 gap-y-1 px-3 py-2.5", m.anuladoEn && "opacity-60")}>
+                  {/* Con poco ancho (celular), importe y acciones bajan a otra línea en vez de aplastar el concepto. */}
+                  <div className="min-w-0 flex-1 basis-40">
                     <p className={cx("break-words text-sm font-semibold", m.anuladoEn && "line-through")}>{m.concepto}</p>
                     <p className="text-xs text-white/55">
                       {fechaDia(m.fecha)}
@@ -168,7 +169,7 @@ export function MovimientosOperacion({ op, permisos, onCambio, onRecargar }: {
                       {m.anuladoEn ? ` · anulado: ${m.anuladoMotivo}` : ""}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
                     <span className={cx("px-1 text-sm font-bold tabular-nums", m.anuladoEn && "line-through")}>{pesos(m.importe)}</span>
                     {!m.anuladoEn && puede(tipo) ? (
                       <>
