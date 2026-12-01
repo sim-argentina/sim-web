@@ -4,8 +4,8 @@ Administración registra la venta desde su presupuesto, la sigue con las mismas 
 eventos de alquiler (cobros, costos, corrección, cierre con saldo, reapertura) y la compara contra lo
 que había presupuestado: los costos estimados y el precio objetivo.
 
-**Estado (30/11/2026):** implementado y verificado en local (base `sim-web-pruebas` y Next local).
-**Sin commit** (para revisión), sin push, sin migrar y sin publicar. B4 no empezó.
+**Estado (01/12/2026):** implementado y verificado en local; commit local `8c4fc0f`, sin push, sin
+migrar y sin publicar. B4 (revisión, build y publicación preparada): [publicacion.md](publicacion.md).
 - Diseño, fórmulas y decisiones (incluidas la 7 y la 8 de B3): [diseno.md](diseno.md).
 - Piezas compartidas: [b2-alquileres.md](b2-alquileres.md).
 - Presupuestos: [b1-catalogo-presupuestos.md](b1-catalogo-presupuestos.md).
