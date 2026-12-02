@@ -1,8 +1,83 @@
 # Ventas y alquileres — publicación de IVA y dólares
 
-**Estado (01/12/2026): PREPARADA, NO EJECUTADA.** Nada se subió, migró ni desplegó. Cada paso que
-escribe en Producción (push, migración, deploy) necesita la autorización explícita del owner.
-Reglas y diseño en [iva-usd.md](iva-usd.md).
+**Estado (02/12/2026): PUBLICADO.**
+- SQL migrado en SIM WEB el 01/12 (11 tramos, 34 de 34, huella `5e512b4b…`).
+- App en Producción desde `02c5c2d` (`dpl_3rewNNJ44FYixrjfq5L3ZvcgCtYL`).
+- **La vuelta atrás al despliegue anterior está cerrada desde el 02/12 a las 00:08**, porque ya hay
+  datos nuevos (ver [Después de publicar](#después-de-publicar-datos-reales-y-recuperación)).
+
+El registro está en [Publicación ejecutada](#publicación-ejecutada-0102122026). Abajo quedan los
+pasos tal como se prepararon. Reglas y diseño en [iva-usd.md](iva-usd.md).
+
+## Publicación ejecutada (01–02/12/2026)
+
+Con la autorización explícita del owner: «migración en SIM WEB y push normal a main». Horas en
+Argentina; la publicación fue la noche del 01/12.
+
+| Paso | Resultado |
+|---|---|
+| `origin/main` | En `64e5f98`, la base de la rama: no hizo falta integración. |
+| Respaldo (22:41–22:53) | `respaldo-semanal.mjs` terminó bien. Volcado completo `SIM-volcado-2026-12-01-2241.simbak` (143 tablas, 25.271 filas, 159 migraciones), copiado a `G:\Mi unidad\SIM-respaldos\2026-12-01`. El md5 de Google es igual al local (`f4633f38…`). Restauración de prueba sin red: 143/143 tablas idénticas a Producción. |
+| Precontrol (solo lectura) | Huella publicada, total 230 `3151335349ce4aad8aa471f76a1e8080`. Verificación de `64e5f98`: `25 de 25`. Control de datos guardado: 4 categorías y 15 opciones; presupuestos, operaciones, movimientos y ajustes en 0. |
+| Tramos contra el candidato | `db/ventas-alquileres-iva-usd.sql` de `02c5c2d`, normalizado **solo** CRLF → LF: 73.665 bytes, md5 `43545fb023b9825318c18f90f51dc645`, sin CR sueltos. Es igual al de `7a1337b` y al árbol de trabajo. Los 11 tramos generados dieron los bytes y los md5 de la tabla del paso 2. |
+| Migración (22:53:44–22:57:26) | Los 11 tramos `ventas_iva_usd_01` … `_11` por `apply_migration`, en orden y sin errores. Versiones `20261202015344` a `20261202015726`. |
+| Poscontrol (solo lectura) | `RESULTADO VA-B0 \| t \| 34 de 34`. Las 7 huellas parciales iguales a la tabla del paso 3 y total 287 `5e512b4b5a4f4cd366e52926317a29d6`. Control de datos idéntico al precontrol, tabla por tabla. Vuelta atrás `t` («ningún dato nuevo»). `dpl_CtTK4fwg63CbimUE77BWGLje6ftS` (`64e5f98`) `READY`. |
+| App | `git push origin ventas-iva-usd:main` a las 22:59: `64e5f98..02c5c2d`, avance rápido sin force. Deploy `dpl_3rewNNJ44FYixrjfq5L3ZvcgCtYL`, READY a las 23:01. `get_deployment("simexperience.com.ar")` devuelve ese deploy y el commit `02c5c2d`. |
+
+**Comprobaciones sin sesión (en el dominio):**
+- `GET` de `cotizacion`, `catalogo`, `ventas` y `presupuestos`, y `POST` de `cotizacion`: **401**. La
+  ruta de cotización daba 404 antes del deploy.
+- `/admin/ventas-alquileres` → 307 a `/admin/login`. Home en 200.
+- Vercel: ningún error de ejecución en las 12 horas siguientes (consultado el 02/12).
+
+**Comprobaciones con la sesión de administrador:** las hizo el owner en el navegador entre las 00:04
+y las 00:20 del 02/12, y las dio por buenas. No hay capturas propias de esa revisión. Lo que
+dejaron en la base (leído después, solo lectura) coincide:
+- **Cotización real:** 4 consultas a DolarHoy guardadas en `va_cotizaciones`.
+  - Fuente `dolarhoy_blue_venta` (`https://dolarhoy.com/cotizaciondolarblue`).
+  - Venta $ 1.665 y compra $ 1.645.
+  - Publicadas «02/12/26 12:03 AM» y «12:08 AM», y consultadas de 00:04 a 00:10.
+- **Catálogo:**
+  - 11 de las 15 opciones conservan su costo en pesos, sin IVA de compra, y todas siguen activas.
+  - El owner pasó a dólares con IVA de compra las 4 de «Volantes/Pedales». Por ejemplo, Moza R3:
+    USD 293,80 + IVA = USD 355,50.
+  - Las 4 categorías no cambiaron (mismo md5).
+- **Selección múltiple, IVA y venta:** el owner guardó un presupuesto con 5 líneas del catálogo (3 en
+  dólares a $ 1.665) e IVA de venta, y registró la venta. También cargó un evento de alquiler. Son
+  datos del owner, no de prueba; no se creó nada desde esta sesión.
+- **Verificación con esos datos:** `34 de 34`, incluidas la foto del presupuesto (T23), cobrado ≤
+  total (T24), las líneas en dólares (T30), el IVA (T31 y T32) y las cotizaciones (T33). En la venta:
+  - el IVA es 21 % del acordado y el total cuadra;
+  - el cobro de $ 3.841.750 lleva $ 666.750 de IVA (21/121 exacto);
+  - el pendiente es $ 3.841.750.
+
+**Pendiente:**
+- **Bloqueo de staff en Producción:** no había sesión de staff. Lo aseguran el mismo `ADMIN_ONLY`
+  del middleware, la guarda del layout y `soloAdmin` en cada API. En local está comprobado.
+- **Revisión visual propia a 375 px:** no la hice; la revisión visual la hizo el owner.
+
+**Observaciones para el owner (no son errores del módulo):**
+- **IVA de compra en el presupuesto:** sus 3 líneas en dólares quedaron **sin** IVA de compra,
+  aunque sus opciones del catálogo lo tienen marcado. El código copia la casilla del catálogo
+  (`lineasDesdeCatalogo`) y la base guarda lo que llega, así que se desmarcó en el editor. Si
+  correspondía, el costo estimado de la venta quedó $ 228.454,65 abajo. Los costos reales se
+  cargan aparte.
+- **Fechas de la venta:** está fechada el 02/12, pero su cobro y su costo están fechados el 06/11.
+  Si la venta fue en noviembre, la fecha se corrige desde la ficha mientras siga en curso.
+
+### Después de publicar: datos reales y recuperación
+
+`vuelta-atras.sql` da `VUELTA ATRÁS SEGURA | f` desde el primer dato nuevo, el 02/12 a las 00:08.
+Datos nuevos:
+- 4 opciones en dólares con IVA de compra;
+- 3 líneas en dólares;
+- 1 presupuesto y 1 venta con IVA de venta y cotización.
+
+**Ya no se vuelve al despliegue anterior** (`dpl_CtTK…`, `64e5f98`): mostraría esa venta sin su IVA
+y las opciones en dólares como pesos. Ante un problema, se aplica la fila «`vuelta-atras.sql` da
+`f`» de la tabla de [Recuperación](#recuperación):
+- corregir hacia adelante;
+- si hay que detener el módulo mientras tanto, `db/ventas-alquileres.pausa.sql`.
 
 ## Candidato
 

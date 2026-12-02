@@ -179,6 +179,12 @@ Avanza `main` de `765b616` a la integración sin reescribir nada. Si el push es 
 
 ## Volver a la versión anterior conservando los datos
 
+> **Desde el 02/12/2026 esta sección no aplica tal cual.** Con IVA y dólares publicados y con datos
+> nuevos, el deployment anterior de Producción (`64e5f98`) mostraría mal esos datos. No se vuelve a
+> él ni a `92417d5`. Ante un problema: corregir hacia adelante o pausar el módulo con
+> `db/ventas-alquileres.pausa.sql`, según la «Recuperación» de
+> [publicacion-iva-usd.md](publicacion-iva-usd.md#recuperación).
+
 **App:**
 - En Vercel, *Instant Rollback* al deployment anterior de Producción;
 - o `git revert -m 1 <commit de la integración>` y push a `main`.

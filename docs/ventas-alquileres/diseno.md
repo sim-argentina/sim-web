@@ -8,9 +8,10 @@ Finanzas y de los demás circuitos comerciales.
 Producción desde `92417d5`. Registro: [publicacion.md](publicacion.md). Uso diario:
 [guia-de-uso.md](guia-de-uso.md).
 
-**IVA, productos en dólares y cotización:** implementado y verificado en local (rama
-`ventas-iva-usd`, commit local), sin push, sin migrar ni publicar. Ver [iva-usd.md](iva-usd.md) y la
-publicación preparada en [publicacion-iva-usd.md](publicacion-iva-usd.md).
+**IVA, productos en dólares y cotización (02/12/2026): PUBLICADO.** SQL migrado en SIM WEB (34 de
+34, huella `5e512b4b…`) y app en Producción desde `02c5c2d`. La vuelta atrás al despliegue anterior
+está cerrada porque ya hay datos nuevos. Ver [iva-usd.md](iva-usd.md) y el registro en
+[publicacion-iva-usd.md](publicacion-iva-usd.md).
 
 ## Decisiones aprobadas
 
@@ -301,7 +302,7 @@ node scripts/pruebas/correr-mutantes.mjs lib/ventasAlquileres.integration.ts
 | B2 | Eventos de alquiler: ficha, ingresos y costos (con corrección), finalizar, reabrir y anular, resumen y listado. Componentes compartidos para B3. Guía: [b2-alquileres.md](b2-alquileres.md) | Commit local `3c74414`; sin push ni migrar |
 | B3 | Ventas: «Registrar venta», ficha con la comparación, resumen y listado. Guía: [b3-ventas.md](b3-ventas.md) | Commit local `8c4fc0f`; sin push ni migrar |
 | B4 | Revisión final, build de producción, QA en escritorio y 375 px, integración con `origin/main`, migración validada, guía de uso y publicación ([publicacion.md](publicacion.md), [guia-de-uso.md](guia-de-uso.md)) | Publicado el 01/12/2026: `main` en `92417d5`, SQL migrado en SIM WEB ([publicacion.md](publicacion.md)) |
-| IVA y USD | IVA de compra por producto, productos en dólares con la cotización de DolarHoy, selección múltiple del catálogo e IVA de venta, con migración incremental ([iva-usd.md](iva-usd.md)) | Implementado y verificado en local; commit local, sin push, sin migrar ni publicar |
+| IVA y USD | IVA de compra por producto, productos en dólares con la cotización de DolarHoy, selección múltiple del catálogo e IVA de venta, con migración incremental ([iva-usd.md](iva-usd.md)) | Publicado el 01/12/2026: `main` en `02c5c2d`, SQL migrado en SIM WEB ([publicacion-iva-usd.md](publicacion-iva-usd.md)) |
 
 ## Limitaciones conocidas
 

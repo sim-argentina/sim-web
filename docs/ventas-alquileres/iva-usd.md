@@ -1,10 +1,13 @@
 # Ventas y alquileres — IVA, productos en dólares y cotización
 
-**Estado (01/12/2026):** implementado y verificado en local, con la revisión final (IVA fijo con
-cobros, migración por tramos segura si se interrumpe, recuperación compatible). Commit local en la
-rama `ventas-iva-usd` (`7a1337b`), desde `origin/main` `64e5f98`. **Sin push, sin migrar
-Producción y sin desplegar.** Publicación preparada (candidato, orden, controles y recuperación):
-[publicacion-iva-usd.md](publicacion-iva-usd.md).
+**Estado (02/12/2026): PUBLICADO.**
+- SQL migrado en SIM WEB el 01/12 (34 de 34, huella `5e512b4b…`).
+- App en Producción desde `02c5c2d` (`7a1337b` más la documentación de publicación).
+- Ya hay datos nuevos (dólares, IVA de compra, una venta con IVA): **la vuelta atrás al despliegue
+  anterior está cerrada**. Ante un problema se corrige hacia adelante o se pausa el módulo
+  («Recuperación», punto 2).
+
+Registro y controles en [publicacion-iva-usd.md](publicacion-iva-usd.md).
 
 Amplía la parte de **ventas**. Eventos de alquiler no cambia: sin IVA ni dólares. El módulo sigue
 independiente de Finanzas.
