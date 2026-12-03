@@ -452,6 +452,39 @@ export function SinDatos({ titulo, children, accion }: { titulo: string; childre
   );
 }
 
+/** Tabla plegable con los mismos números de un gráfico (lectura sin color ni puntero). */
+export function TablaAccesible({ titulo, columnas, filas }: { titulo: string; columnas: string[]; filas: string[][] }) {
+  return (
+    <details className="mt-3 text-sm">
+      <summary className={cx("inline-flex min-h-9 cursor-pointer items-center rounded-lg text-xs font-semibold text-white/55 hover:text-white", FOCO)}>{titulo}</summary>
+      <div className="mt-2 max-h-72 overflow-auto rounded-xl border border-white/10">
+        <table className="w-full text-left text-xs">
+          <thead className="sticky top-0 bg-[#141414] text-white/50">
+            <tr>
+              {columnas.map((c) => (
+                <th key={c} scope="col" className="px-3 py-2 font-semibold">
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="tabular-nums text-white/80">
+            {filas.map((f, i) => (
+              <tr key={i} className="border-t border-white/[0.06]">
+                {f.map((v, j) => (
+                  <td key={j} className="px-3 py-1.5">
+                    {v}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 export function Chip({ texto, onQuitar }: { texto: string; onQuitar: () => void }) {
   return (
     <span className="inline-flex min-h-9 items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 py-1 pl-3 pr-1 text-xs font-semibold text-white">

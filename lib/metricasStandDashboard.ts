@@ -364,7 +364,11 @@ export function esperaDe(op: OperacionStand): number | null {
 // ── Rangos y comparación ─────────────────────────────────────────────────────
 
 export type Preset = "hoy" | "ayer" | "7d" | "30d" | "semana" | "mes" | "mes_anterior" | "anio" | "todo" | "personalizado";
-export type ModoComparacion = "anterior" | "anio" | "ninguna";
+/**
+ * "personalizada": dos o tres períodos elegidos libremente (lib/metricasStandComparador.ts).
+ * En ese modo el resumen de un solo período no calcula comparación.
+ */
+export type ModoComparacion = "anterior" | "anio" | "ninguna" | "personalizada";
 
 export type Rango = {
   desde: string;
@@ -458,7 +462,7 @@ export function rangoDePreset(preset: Preset, hoy: string, minutoAhora: number, 
  * mes completo.
  */
 export function rangoComparacion(actual: Rango, preset: Preset, modo: ModoComparacion): Rango | null {
-  if (modo === "ninguna" || preset === "todo") return null;
+  if (modo === "ninguna" || modo === "personalizada" || preset === "todo") return null;
   const corte = actual.incompleto ? actual.minutoAhora : null;
   if (modo === "anio") {
     return { desde: menosUnAnio(actual.desde), hasta: menosUnAnio(actual.hasta), incompleto: false, corteMinuto: corte, minutoAhora: null };
@@ -1065,7 +1069,7 @@ function lista(v: string | null, valido: (x: string) => boolean) {
 
 export function leerParametros(sp: URLSearchParams): ParametrosStand {
   const preset = (PRESETS as string[]).includes(sp.get("p") ?? "") ? (sp.get("p") as Preset) : "mes";
-  const comparar = (["anterior", "anio", "ninguna"] as const).find((m) => m === sp.get("cmp")) ?? "anterior";
+  const comparar = (["anterior", "anio", "ninguna", "personalizada"] as const).find((m) => m === sp.get("cmp")) ?? "anterior";
   const filtros: Criterios = {};
   const dur = lista(sp.get("dur"), (x) => (CLASES_DURACION as readonly string[]).includes(x)) as ClaseDuracion[];
   if (dur.length) filtros.duraciones = dur;

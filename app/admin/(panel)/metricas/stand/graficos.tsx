@@ -14,8 +14,8 @@ import { cx, FOCO, propsTooltip, useTooltip } from "./piezas";
 export const ROJO = "#d93030";
 export const RAMPA_DURACION: Record<string, string> = { "10": "#a61b1b", "15": "#d93030", "20": "#f2645c", "30": "#fbb0aa", otra: "#7d7d78", sin_dato: "#4a4a47" };
 const GRIS_COMPARACION = "#9a9a94";
-const GRILLA = "#262624";
-const TEXTO_EJE = "#8a8a85";
+export const GRILLA = "#262624";
+export const TEXTO_EJE = "#8a8a85";
 
 // ── Evolución (barras del período + línea del período de comparación) ───────
 
@@ -179,7 +179,7 @@ function barraRedondeada(x: number, y: number, w: number, h: number) {
   return `M${x},${y + h} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + w - r},${y} Q${x + w},${y} ${x + w},${y + r} L${x + w},${y + h} Z`;
 }
 
-function pasoLindo(bruto: number) {
+export function pasoLindo(bruto: number) {
   const exp = Math.pow(10, Math.floor(Math.log10(bruto)));
   const f = bruto / exp;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * exp;

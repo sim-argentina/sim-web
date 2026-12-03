@@ -13,7 +13,9 @@ import {
   rangoComparacion,
   rangoDePreset,
   type OrdenDetalle,
+  type Rango,
 } from "@/lib/metricasStandDashboard";
+import { leerComparador, rangosComparador } from "@/lib/metricasStandComparador";
 import { operacionesEntre, primeraFechaConDatos } from "@/lib/metricasStandServer";
 
 // GET /api/admin/metricas/stand/operaciones — las ventas concretas detrás de una
@@ -35,17 +37,30 @@ export async function GET(req: Request) {
     const seleccion = leerSeleccion(sp);
     const orden = (ORDENES as string[]).includes(sp.get("orden") ?? "") ? (sp.get("orden") as OrdenDetalle) : "reciente";
     const pagina = Number(sp.get("pagina")) || 1;
-    const periodo = sp.get("periodo") === "comparacion" ? "comparacion" : "actual";
-
+    const pedido = sp.get("periodo");
     const ahora = new Date();
     const hoy = hoyEnSim(ahora);
-    const actual = rangoDePreset(p.preset, hoy, minutoEnSim(ahora), p.desde && p.hasta ? { desde: p.desde, hasta: p.hasta } : undefined);
-    if (p.preset === "todo") {
-      const datosDesde = await primeraFechaConDatos();
-      if (datosDesde && datosDesde > actual.desde) actual.desde = datosDesde;
+
+    // Comparación personalizada: el período a, b o c con su rango EFECTIVO
+    // (mismas fechas y mismo "avance" que la columna del comparador).
+    let periodo: string;
+    let rango: Rango | null;
+    if (pedido === "a" || pedido === "b" || pedido === "c") {
+      const config = leerComparador(sp);
+      const r = config ? rangosComparador(config, hoy, minutoEnSim(ahora)) : null;
+      periodo = pedido;
+      rango = r && !r.errores.length ? (r.periodos.find((x) => x.id === pedido)?.rango ?? null) : null;
+      if (!rango) return NextResponse.json({ error: "Ese período no está en la comparación." }, { status: 400 });
+    } else {
+      periodo = pedido === "comparacion" ? "comparacion" : "actual";
+      const actual = rangoDePreset(p.preset, hoy, minutoEnSim(ahora), p.desde && p.hasta ? { desde: p.desde, hasta: p.hasta } : undefined);
+      if (p.preset === "todo") {
+        const datosDesde = await primeraFechaConDatos();
+        if (datosDesde && datosDesde > actual.desde) actual.desde = datosDesde;
+      }
+      rango = periodo === "comparacion" ? rangoComparacion(actual, p.preset, p.comparar) : actual;
+      if (!rango) return NextResponse.json({ error: "Este período no tiene comparación." }, { status: 400 });
     }
-    const rango = periodo === "comparacion" ? rangoComparacion(actual, p.preset, p.comparar) : actual;
-    if (!rango) return NextResponse.json({ error: "Este período no tiene comparación." }, { status: 400 });
 
     const criterios = combinar(p.filtros, seleccion);
     const ops = filtrar(enRango(await operacionesEntre(rango.desde, rango.hasta), rango), criterios);

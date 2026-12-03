@@ -58,6 +58,14 @@ export function mesLargo(clave: string) {
   return `${MESES_LARGOS[m - 1]} ${y}`;
 }
 
+/** "2025-10" → "oct 2025". */
+export function mesAnio(clave: string) {
+  const [y, m] = clave.split("-").map(Number);
+  return `${MESES[m - 1]} ${y}`;
+}
+
+export const NOMBRES_MESES = MESES_LARGOS;
+
 export function mesCorto(clave: string) {
   const [y, m] = clave.split("-").map(Number);
   return `${MESES[m - 1]} ${String(y).slice(2)}`;

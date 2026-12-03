@@ -8,10 +8,14 @@
 // Interacción: tocar/clickear una marca abre un menú que dice explícitamente qué
 // hace cada opción — FILTRAR el dashboard (cambia todas las cifras) o VER LAS
 // OPERACIONES (abre el detalle, sin tocar el dashboard).
+//
+// "Comparación personalizada" (cmp=personalizada) reemplaza el contenido por el
+// comparador de 2 o 3 períodos (Comparador.tsx); la barra de filtros, los
+// filtros y la URL son los mismos.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarRange, Filter, List, RefreshCw, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { CalendarRange, Filter, List, Pencil, RefreshCw, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import {
   CLASES_DURACION,
   DIAS_CORTOS,
@@ -20,6 +24,7 @@ import {
   diaSemanaDe,
   escribirParametros,
   leerParametros,
+  minutoEnSim,
   sumarDiasFecha,
   type ClaseDuracion,
   type Comparacion,
@@ -30,11 +35,15 @@ import {
   type Preset,
   type Resumen,
 } from "@/lib/metricasStandDashboard";
+import { comparadorInicial, escribirComparador, leerComparador, type ParametrosComparador } from "@/lib/metricasStandComparador";
+import { hoyEnSim } from "@/lib/agenda";
+import Comparador, { LeyendaPeriodos } from "./Comparador";
 import DetalleOperaciones, { type ConsultaDetalle } from "./DetalleOperaciones";
 import ImportacionesExcel from "./ImportacionesExcel";
 import { BarraParticipacion, BarrasHorizontales, GraficoEvolucion, Histograma, MapaCalor, RAMPA_DURACION, type FilaBarra, type PuntoEvolucion } from "./graficos";
-import { Chip, cx, Delta, Esqueleto, FOCO, Kpi, ProveedorInteraccion, Segmentado, SinDatos, Tarjeta, TipContenido, useMenuAcciones } from "./piezas";
+import { Chip, cx, Delta, Esqueleto, FOCO, Kpi, ProveedorInteraccion, Segmentado, SinDatos, TablaAccesible, Tarjeta, TipContenido, useMenuAcciones } from "./piezas";
 import { decimal, entero, fechaCorta, fechaDiaMes, horaRango, mesCorto, mesLargo, minutos, minutoTexto, pesos, pesosCorto, porcentaje, rangoTexto } from "./formato";
+import { textosCriterios } from "./criterios";
 
 type Respuesta = {
   generado: string;
@@ -75,35 +84,23 @@ const COMPARAR: Array<{ valor: ModoComparacion; texto: string }> = [
   { valor: "anterior", texto: "vs. anterior" },
   { valor: "anio", texto: "vs. año anterior" },
   { valor: "ninguna", texto: "Sin comparar" },
+  { valor: "personalizada", texto: "Comparación personalizada" },
 ];
 
+/** Filtros del tablero en formato de URL (valen para todos los períodos del comparador). */
+function claveFiltros(f: Criterios) {
+  const sp = escribirParametros({ preset: "mes", comparar: "anterior", filtros: f });
+  for (const k of ["p", "desde", "hasta", "cmp"]) sp.delete(k);
+  return sp.toString();
+}
+
 const PARAMETROS_INICIALES: ParametrosStand = { preset: "mes", comparar: "anterior", filtros: {} };
+const PARAMETROS_URL = ["p", "desde", "hasta", "cmp", "dur", "dias", "horas", "horasSubida", "tipo"];
 
 function alternar<T>(lista: T[] | undefined, v: T): T[] | undefined {
   const l = lista ?? [];
   const r = l.includes(v) ? l.filter((x) => x !== v) : [...l, v];
   return r.length ? r : undefined;
-}
-
-/** Textos legibles de un conjunto de criterios (chips, encabezado del detalle). */
-export function textosCriterios(c: Criterios): string[] {
-  const out: string[] = [];
-  if (c.duraciones?.length) out.push(`Duración: ${c.duraciones.map((d) => ETIQUETA_DURACION[d]).join(", ")}`);
-  if (c.dias?.length) out.push(`Días: ${[...c.dias].sort().map((d) => DIAS_CORTOS[d]).join(", ")}`);
-  if (c.horas?.length) out.push(`Venta: ${[...c.horas].sort((a, b) => a - b).map(horaRango).join(", ")}`);
-  if (c.horasSubida?.length) out.push(`Subida: ${[...c.horasSubida].sort((a, b) => a - b).map(horaRango).join(", ")}`);
-  if (c.tipo === "comerciales") out.push("Solo ventas comerciales");
-  if (c.tipo === "cortesias") out.push("Solo cortesías");
-  if (c.fecha) out.push(`Día ${fechaCorta(c.fecha)}`);
-  if (c.fechaDesde && c.fechaHasta) out.push(`Del ${fechaCorta(c.fechaDesde)} al ${fechaCorta(c.fechaHasta)}`);
-  if (c.grupo != null) out.push(c.grupo >= 4 ? "Grupos de 4 o más personas" : `Grupos de ${c.grupo} ${c.grupo === 1 ? "persona" : "personas"}`);
-  if (c.medio) out.push(`Medio: ${c.medio === "GRATIS" ? "cortesía" : c.medio.toLowerCase()}`);
-  if (c.conSubida === true) out.push("Con subida confirmada");
-  if (c.esperaMin != null || c.esperaMax != null) {
-    out.push(c.esperaMax != null ? `Espera de ${c.esperaMin ?? 0} a ${c.esperaMax} min` : `Espera ≥ ${c.esperaMin} min`);
-  }
-  if (c.id) out.push(`Operación ${c.id.startsWith("t:") ? "Turnero" : "Excel"} #${c.id.slice(2)}`);
-  return out;
 }
 
 const valorDe = (m: Metrica, x: { facturacion: number; ventas: number; personas: number }) => x[m];
@@ -146,10 +143,12 @@ export default function StandDashboard() {
 }
 
 function Tablero() {
-  // Estado inicial desde la URL (enlaces reproducibles).
+  // Estado inicial desde la URL (enlaces reproducibles). Basta cualquier parámetro
+  // del tablero: un enlace compartido como `?cmp=personalizada&pa=…&pb=…` no trae
+  // `p` y aun así debe abrir esa comparación.
   const busqueda = useSearchParams();
   const [params, setParams] = useState<ParametrosStand>(() =>
-    busqueda.has("p") ? leerParametros(new URLSearchParams(busqueda.toString())) : PARAMETROS_INICIALES,
+    PARAMETROS_URL.some((k) => busqueda.has(k)) ? leerParametros(new URLSearchParams(busqueda.toString())) : PARAMETROS_INICIALES,
   );
   const [respuesta, setRespuesta] = useState<{ pedido: string; clave: string; datos: Respuesta } | null>(null);
   const [fallo, setFallo] = useState<{ pedido: string; mensaje: string } | null>(null);
@@ -163,6 +162,17 @@ function Tablero() {
   const [mCalor, setMCalor] = useState<Metrica>("personas");
   const [momento, setMomento] = useState<"venta" | "subida">("venta");
   const [mDias, setMDias] = useState<Metrica>("personas");
+  // Comparación personalizada: configuración APLICADA (la del borrador vive en el editor).
+  const [comp, setComp] = useState<ParametrosComparador | null>(() => {
+    const sp = new URLSearchParams(busqueda.toString());
+    if (sp.get("cmp") !== "personalizada") return null;
+    return leerComparador(sp) ?? comparadorInicial("mes", { desde: `${hoyEnSim().slice(0, 7)}-01`, hasta: hoyEnSim() }, null);
+  });
+  const [editorAbierto, setEditorAbierto] = useState(() => busqueda.get("cmp") === "personalizada" && !leerComparador(new URLSearchParams(busqueda.toString())));
+  const [horasComparador, setHorasComparador] = useState<number[]>([]);
+  // Fecha y minuto del navegador: solo hasta que llega la primera respuesta del servidor.
+  const [ahoraCliente] = useState(() => ({ hoy: hoyEnSim(), minuto: minutoEnSim(new Date()) }));
+  const modoComparador = params.comparar === "personalizada" && comp != null;
   const ultima = useRef("");
   const disparador = useRef<HTMLElement | null>(null);
   const abrirMenu = useMenuAcciones();
@@ -187,17 +197,22 @@ function Tablero() {
   const clave = useMemo(() => escribirParametros(params).toString(), [params]);
   const pedido = clave + "#" + refresco;
 
-  // URL siempre al día, sin navegación.
+  // URL siempre al día, sin navegación. Los parámetros del comparador (pa, pb,
+  // pc, ref, avance, cmodo) solo están mientras la comparación personalizada
+  // está activa: el enlace la reproduce tal cual.
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     escribirParametros(params, sp);
+    escribirComparador(modoComparador ? comp : null, sp);
     sp.set("vista", "stand");
     window.history.replaceState(null, "", window.location.pathname + "?" + sp.toString());
-  }, [params]);
+  }, [params, comp, modoComparador]);
 
   // Resumen: una petición por combinación; una respuesta que ya no corresponde
-  // a la consulta vigente (cambio rápido de período o filtro) se descarta.
+  // a la consulta vigente (cambio rápido de período o filtro) se descarta. En
+  // la comparación personalizada lo pide el comparador.
   useEffect(() => {
+    if (modoComparador) return;
     const ctrl = new AbortController();
     ultima.current = pedido;
     const fresco = pedido.endsWith("#0") ? "" : "&fresco=1";
@@ -215,12 +230,22 @@ function Tablero() {
         setFallo({ pedido, mensaje: e instanceof Error ? e.message : "No se pudieron cargar las métricas del Stand" });
       });
     return () => ctrl.abort();
-  }, [pedido, clave]);
+  }, [pedido, clave, modoComparador]);
 
   const datos = respuesta?.datos ?? null;
   const claveDatos = respuesta?.clave ?? "";
   const error = fallo?.pedido === pedido ? fallo.mensaje : null;
-  const cargando = respuesta?.pedido !== pedido && !error;
+  const cargando = !modoComparador && respuesta?.pedido !== pedido && !error;
+
+  /** Cambia el modo de comparación; al entrar a la personalizada arma la configuración desde lo que se está viendo. */
+  const cambiarComparacion = (v: ModoComparacion) => {
+    if (v === "personalizada" && !comp) {
+      const actual = datos?.actual.rango ?? { desde: `${hoyEnSim().slice(0, 7)}-01`, hasta: hoyEnSim() };
+      setComp(comparadorInicial(params.preset, actual, datos?.anterior?.rango ?? null));
+      setEditorAbierto(true);
+    }
+    setParams((p) => ({ ...p, comparar: v }));
+  };
 
   const f = params.filtros;
   const hayFiltros = Boolean(f.duraciones?.length || f.dias?.length || f.horas?.length || f.horasSubida?.length || (f.tipo && f.tipo !== "todas"));
@@ -265,31 +290,49 @@ function Tablero() {
       >
       <div className={cx("px-4 py-3 sm:px-6", fija && "mx-auto max-w-7xl")}>
         <div className="flex flex-wrap items-center gap-2 pl-16 2xl:pl-0">
-          <Segmentado
-            etiqueta="Período"
-            opciones={PRESETS}
-            valor={params.preset}
-            onChange={(v) => {
-              if (v === "personalizado") {
-                const d = datos?.actual.rango ?? { desde: "", hasta: "" };
-                setBorrador({ desde: params.desde ?? d.desde, hasta: params.hasta ?? d.hasta });
-              }
-              setParams((p) => ({ ...p, preset: v, ...(v === "personalizado" ? { desde: p.desde ?? datos?.actual.rango.desde, hasta: p.hasta ?? datos?.actual.rango.hasta } : { desde: undefined, hasta: undefined }) }));
-            }}
-            chico
-          />
+          {modoComparador && comp ? (
+            <>
+              <LeyendaPeriodos config={comp} />
+              <button
+                type="button"
+                onClick={() => setEditorAbierto(true)}
+                aria-expanded={editorAbierto}
+                aria-label="Editar períodos"
+                className={cx("inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/15 px-3 text-xs font-semibold text-white/80 hover:text-white", FOCO)}
+              >
+                <Pencil className="h-4 w-4" aria-hidden /> <span className="sm:hidden">Editar</span>
+                <span className="hidden sm:inline">Editar períodos</span>
+              </button>
+            </>
+          ) : (
+            <Segmentado
+              etiqueta="Período"
+              opciones={PRESETS}
+              valor={params.preset}
+              onChange={(v) => {
+                if (v === "personalizado") {
+                  const d = datos?.actual.rango ?? { desde: "", hasta: "" };
+                  setBorrador({ desde: params.desde ?? d.desde, hasta: params.hasta ?? d.hasta });
+                }
+                setParams((p) => ({ ...p, preset: v, ...(v === "personalizado" ? { desde: p.desde ?? datos?.actual.rango.desde, hasta: p.hasta ?? datos?.actual.rango.hasta } : { desde: undefined, hasta: undefined }) }));
+              }}
+              chico
+            />
+          )}
+          {/* En celular, con la barra fija de la comparación personalizada, el
+              selector se oculta para que la leyenda de períodos no tape la
+              pantalla; vuelve al subir, y Editar y Filtros siguen a mano. */}
           <label className="sr-only" htmlFor="stand-comparar">
             Comparar con
           </label>
           <select
             id="stand-comparar"
-            value={params.comparar}
-            onChange={(e) => setParams((p) => ({ ...p, comparar: e.target.value as ModoComparacion }))}
-            disabled={params.preset === "todo"}
-            className={cx("min-h-10 max-w-[9rem] rounded-xl border border-white/10 bg-black/40 px-3 text-xs font-semibold text-white/80 disabled:opacity-40", FOCO)}
+            value={modoComparador ? "personalizada" : params.comparar}
+            onChange={(e) => cambiarComparacion(e.target.value as ModoComparacion)}
+            className={cx("min-h-10 max-w-[15rem] rounded-xl border border-white/10 bg-black/40 px-3 text-xs font-semibold text-white/80", fija && modoComparador && "hidden sm:block", FOCO)}
           >
             {COMPARAR.map((c) => (
-              <option key={c.valor} value={c.valor}>
+              <option key={c.valor} value={c.valor} disabled={params.preset === "todo" && !modoComparador && (c.valor === "anterior" || c.valor === "anio")}>
                 {c.texto}
               </option>
             ))}
@@ -312,12 +355,14 @@ function Tablero() {
           >
             <RefreshCw className={cx("h-4 w-4", cargando && "animate-spin motion-reduce:animate-none")} aria-hidden />
           </button>
-          <span className="sr-only text-xs text-white/45 sm:not-sr-only" aria-live="polite">
-            {cargando ? "Actualizando…" : datos ? `Datos de las ${new Date(datos.generado).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}` : ""}
-          </span>
+          {modoComparador ? null : (
+            <span className="sr-only text-xs text-white/45 sm:not-sr-only" aria-live="polite">
+              {cargando ? "Actualizando…" : datos ? `Datos de las ${new Date(datos.generado).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}` : ""}
+            </span>
+          )}
         </div>
 
-        {params.preset === "personalizado" ? (
+        {params.preset === "personalizado" && !modoComparador ? (
           <form
             className="mt-2 flex flex-wrap items-end gap-2 pl-16 2xl:pl-0"
             onSubmit={(e) => {
@@ -339,7 +384,7 @@ function Tablero() {
           </form>
         ) : null}
 
-        {panelFiltros ? <PanelFiltros filtros={f} setFiltros={setFiltros} horasDisponibles={(a?.horasVenta ?? []).map((h) => h.hora)} /> : null}
+        {panelFiltros ? <PanelFiltros filtros={f} setFiltros={setFiltros} horasDisponibles={modoComparador ? horasComparador : (a?.horasVenta ?? []).map((h) => h.hora)} /> : null}
 
         {hayFiltros ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-16 2xl:pl-0" aria-label="Filtros activos">
@@ -357,6 +402,30 @@ function Tablero() {
       </div>
       </div>
 
+      {modoComparador && comp ? (
+        <>
+          <Comparador
+            config={comp}
+            claveFiltros={claveFiltros(f)}
+            filtros={f}
+            refresco={refresco}
+            hoyCliente={ahoraCliente.hoy}
+            minutoCliente={ahoraCliente.minuto}
+            editorAbierto={editorAbierto}
+            setEditorAbierto={setEditorAbierto}
+            onAplicar={setComp}
+            onReferencia={(id) => setComp((c) => (c ? { ...c, referencia: id } : c))}
+            onModo={(m) => setComp((c) => (c ? { ...c, modo: m } : c))}
+            onVerEnTablero={(desde, hasta) => setParams((p) => ({ ...p, preset: "personalizado", desde, hasta, comparar: "ninguna" }))}
+            onRefrescar={() => setRefresco((n) => n + 1)}
+            onHoras={setHorasComparador}
+          />
+          <div className="mt-6">
+            <NotaDatos />
+          </div>
+        </>
+      ) : (
+        <>
       {/* ── Encabezado del período ── */}
       <div className="mt-6">
         {datos ? (
@@ -575,8 +644,10 @@ function Tablero() {
           <NotaDatos />
         </div>
       )}
+        </>
+      )}
 
-      {detalle ? <DetalleOperaciones key={JSON.stringify(detalle)} consulta={detalle} onCerrar={cerrarDetalle} /> : null}
+      {detalle ?<DetalleOperaciones key={JSON.stringify(detalle)} consulta={detalle} onCerrar={cerrarDetalle} /> : null}
     </div>
   );
 }
@@ -883,38 +954,6 @@ function Evolucion({
         filas={cubetas.map((c, i) => [etiquetasCubeta(c, modo).larga, pesos(c.facturacion), entero(c.ventas), entero(c.personas), ...(comp ? [comp[i] ? fmtMetrica(metrica)(comp[i].valor) : "—"] : [])])}
       />
     </Tarjeta>
-  );
-}
-
-function TablaAccesible({ titulo, columnas, filas }: { titulo: string; columnas: string[]; filas: string[][] }) {
-  return (
-    <details className="mt-3 text-sm">
-      <summary className={cx("inline-flex min-h-9 cursor-pointer items-center rounded-lg text-xs font-semibold text-white/55 hover:text-white", FOCO)}>{titulo}</summary>
-      <div className="mt-2 max-h-72 overflow-auto rounded-xl border border-white/10">
-        <table className="w-full text-left text-xs">
-          <thead className="sticky top-0 bg-[#141414] text-white/50">
-            <tr>
-              {columnas.map((c) => (
-                <th key={c} scope="col" className="px-3 py-2 font-semibold">
-                  {c}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="tabular-nums text-white/80">
-            {filas.map((f, i) => (
-              <tr key={i} className="border-t border-white/[0.06]">
-                {f.map((v, j) => (
-                  <td key={j} className="px-3 py-1.5">
-                    {v}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
   );
 }
 

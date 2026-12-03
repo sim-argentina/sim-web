@@ -17,9 +17,12 @@ export type ConsultaDetalle = {
   seleccion: Criterios;
   /** Textos de los criterios aplicados (filtros + selección), para el encabezado. */
   criterios: string[];
-  periodo: "actual" | "comparacion";
+  /** Tablero de un período ("actual" / "comparacion") o período a, b o c del comparador. */
+  periodo: "actual" | "comparacion" | "a" | "b" | "c";
+  /** Comparación personalizada: período de origen de la cifra ("B · oct 2026") y su color. */
+  origen?: { letra: string; etiqueta: string; color: string };
   /** La cifra del dashboard que se está abriendo, para mostrarla al lado del total. */
-  cifra?: { etiqueta: string; valor: string };
+  cifra?: { etiqueta: string; valor: string; nota?: string };
 };
 
 type Respuesta = {
@@ -121,7 +124,16 @@ export default function DetalleOperaciones({ consulta, onCerrar }: { consulta: C
         <header className="border-b border-white/10 p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-red-400">Operaciones {consulta.periodo === "comparacion" ? "del período de comparación" : ""}</p>
+              {consulta.origen ? (
+                <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/70">
+                  <span aria-hidden className="inline-flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-bold text-black" style={{ background: consulta.origen.color }}>
+                    {consulta.origen.letra}
+                  </span>
+                  Operaciones del período {consulta.origen.letra} · {consulta.origen.etiqueta}
+                </p>
+              ) : (
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-red-400">Operaciones {consulta.periodo === "comparacion" ? "del período de comparación" : ""}</p>
+              )}
               <h2 id="detalle-titulo" className="mt-1 text-xl font-bold text-white">
                 {consulta.titulo}
               </h2>
@@ -158,7 +170,7 @@ export default function DetalleOperaciones({ consulta, onCerrar }: { consulta: C
             {c?.importeMedio != null ? (
               <Dato etiqueta={`Pagado con ${consulta.seleccion.medio?.toLowerCase()}`} valor={pesos(c.importeMedio)} detalle="Solo la parte con ese medio" />
             ) : consulta.cifra ? (
-              <Dato etiqueta={consulta.cifra.etiqueta} valor={consulta.cifra.valor} detalle="Cifra del dashboard" />
+              <Dato etiqueta={consulta.cifra.etiqueta} valor={consulta.cifra.valor} detalle={consulta.cifra.nota ?? "Cifra del dashboard"} />
             ) : null}
           </dl>
         </header>
