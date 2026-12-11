@@ -50,9 +50,9 @@ export const GIFT_CARD_MAX_CANTIDAD = 10;
 export type ModoUso = "juntas" | "separadas";
 
 // Medios y procesadores con los que se puede cobrar una Gift Card emitida desde
-// el panel. NO son una lista propia de Gift Cards: son exactamente los que
-// modela Finanzas para cualquier cobro presencial (lib/finanzasComisiones.ts),
-// que es también la fuente de la regla de qué medio lleva procesador.
+// el panel. Los medios y la regla de qué medio lleva procesador son exactamente
+// los que modela Finanzas para cualquier cobro presencial
+// (lib/finanzasComisiones.ts).
 //
 // Se re-exportan desde acá porque el formulario del panel es un componente de
 // cliente: finanzasComisiones es un módulo puro sin acceso a base, así que
@@ -60,12 +60,16 @@ export type ModoUso = "juntas" | "separadas";
 export {
   METODOS_PAGO as MEDIOS_PAGO_GIFT_CARD,
   METODO_PAGO_LABEL as MEDIO_PAGO_GIFT_CARD_LABEL,
-  PROCESADORES as PROCESADORES_GIFT_CARD,
   PROCESADOR_LABEL as PROCESADOR_GIFT_CARD_LABEL,
   requiereProcesador,
 } from "@/lib/finanzasComisiones";
 export type MedioPagoGiftCard = MetodoPago;
-export type ProcesadorGiftCard = Procesador;
+
+// Procesadores de Gift Cards: un subconjunto FIJO de los de Finanzas. La base de
+// gift_cards solo admite Mercado Pago y Payway (db/gift-cards-medios-pago.sql);
+// Getnet se sumó solo al Turnero (12/2026). Ampliarlo acá exige ampliar antes ese check.
+export const PROCESADORES_GIFT_CARD = ["mercado_pago", "payway"] as const satisfies readonly Procesador[];
+export type ProcesadorGiftCard = (typeof PROCESADORES_GIFT_CARD)[number];
 
 export const GIFT_CARD_OBSERVACIONES_MAX = 500;
 

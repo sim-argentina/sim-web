@@ -9,7 +9,8 @@ import autoTable from "jspdf-autotable";
 // Reglas contables del informe (no duplicar datos):
 //  · Bruto  = lo cobrado al cliente (antes de comisiones de cobro).
 //  · Neto   = bruto - reembolsos - comisiones. Es lo que queda para Finanzas.
-//  · Comisiones = las del stand (Point/PayWay, estimadas por configuración) MÁS
+//  · Comisiones = las del stand (Mercado Pago / Payway / Getnet: la registrada al
+//    cobrar o, en pagos anteriores sin registro, la de la configuración) MÁS
 //    las web (Mercado Pago Checkout Pro, cargos REALES informados por MP).
 //  · Mi sueldo es una SALIDA de SIM (rubro destacado dentro de Gastos), nunca
 //    una contabilidad personal aparte, y se suma una sola vez a los egresos.
@@ -442,7 +443,7 @@ export function generarInformePdf(args: {
   if ((dg.reembolsos_reservas ?? 0) > 0) {
     resumenBody.push(["- Reembolsos de Reservas", money(-(dg.reembolsos_reservas ?? 0)), share(dg.reembolsos_reservas ?? 0, dg.ingresos)]);
   }
-  resumenBody.push(["- Comisiones del stand (Point / PayWay)", money(-dg.comisiones_cobro), share(dg.comisiones_cobro, dg.ingresos)]);
+  resumenBody.push(["- Comisiones del stand (Mercado Pago / Payway / Getnet)", money(-dg.comisiones_cobro), share(dg.comisiones_cobro, dg.ingresos)]);
   if ((dg.comisiones_web ?? 0) > 0) {
     resumenBody.push(["- Comisiones web (Checkout Pro)", money(-(dg.comisiones_web ?? 0)), share(dg.comisiones_web ?? 0, dg.ingresos)]);
   }
@@ -496,7 +497,7 @@ export function generarInformePdf(args: {
     ingResumen.push(["- Reembolsos de Reservas", money(-(dg.reembolsos_reservas ?? 0)), share(dg.reembolsos_reservas ?? 0, dg.ingresos)]);
     ingResumen.push(["Ingresos después de reembolsos", money(dg.ingresos_despues_reembolsos ?? dg.ingresos), share(dg.ingresos_despues_reembolsos ?? dg.ingresos, dg.ingresos)]);
   }
-  ingResumen.push(["- Comisiones del stand (Point / PayWay)", money(-dg.comisiones_cobro), share(dg.comisiones_cobro, dg.ingresos)]);
+  ingResumen.push(["- Comisiones del stand (Mercado Pago / Payway / Getnet)", money(-dg.comisiones_cobro), share(dg.comisiones_cobro, dg.ingresos)]);
   if ((dg.comisiones_web ?? 0) > 0) {
     ingResumen.push(["- Comisiones web (Checkout Pro)", money(-(dg.comisiones_web ?? 0)), share(dg.comisiones_web ?? 0, dg.ingresos)]);
   }

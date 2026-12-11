@@ -4,18 +4,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireStaffOrAdmin, requireAdmin } from "@/lib/adminGuards";
 import { prepararEdicionTurnero } from "@/lib/turneroComercial";
 import { modalidadDeFila } from "@/lib/minutosComerciales";
-
-function limpiarPagosDetalle(pagos: any[]) {
-  if (!Array.isArray(pagos)) return [];
-
-  return pagos
-    .map((pago) => ({
-      metodo_pago: pago?.metodo_pago || "qr",
-      monto: Number(pago?.monto) || 0,
-      posnet_pago: pago?.posnet_pago || null,
-    }))
-    .filter((pago) => pago.monto > 0);
-}
+import { limpiarPagosTurnero, registrarComisionesPagos } from "@/lib/finanzasComisiones";
+import { tasasComisionActivas } from "@/lib/comisionesCobroServidor";
 
 export async function PATCH(
   req: Request,
@@ -30,7 +20,7 @@ export async function PATCH(
     // (B8) La modalidad es la de la FILA y no cambia al editar: una v2 vuelve a
     // validar y recalcula sus turnos; una legacy se guarda como siempre.
     const { data: actual, error: errorLectura } = await supabaseAdmin
-      .from("turnos_stand").select("modalidad").eq("id", id).maybeSingle();
+      .from("turnos_stand").select("modalidad, pagos_detalle").eq("id", id).maybeSingle();
     if (errorLectura) {
       return failResponse(500, "No se pudo completar la operación", { logContext: "turnos-stand/[id]", error: errorLectura });
     }
@@ -38,7 +28,16 @@ export async function PATCH(
     const edicion = prepararEdicionTurnero(body ?? {}, modalidadDeFila(actual.modalidad));
     if (!edicion.ok) return NextResponse.json({ error: edicion.error, codigo: edicion.codigo }, { status: edicion.status });
 
-    const pagosDetalle = limpiarPagosDetalle(body.pagos_detalle || []);
+    // Del navegador solo se toman medio, monto y posnet. Un pago que ya estaba
+    // (mismo medio, posnet y monto) conserva su comisión registrada; solo los
+    // pagos nuevos o cambiados se calculan con la tasa vigente. Nada se duplica:
+    // pagos_detalle se reemplaza entero, como siempre.
+    const pagosDetalle = registrarComisionesPagos(
+      limpiarPagosTurnero(body.pagos_detalle || []),
+      actual.pagos_detalle,
+      await tasasComisionActivas(),
+      new Date().toISOString(),
+    );
     const totalPagos = pagosDetalle.reduce((acc, pago) => acc + pago.monto, 0);
     const posnets = pagosDetalle
       .map((pago) => pago.posnet_pago)

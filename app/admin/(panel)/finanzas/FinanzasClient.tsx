@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarioFinanciero, SaludFinanciera } from "./CalendarioFinanciero";
 import type { InformeDeuda } from "./informePdf";
+import { PROCESADOR_LABEL } from "@/lib/finanzasComisiones";
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -70,7 +71,9 @@ type IngresoAuto = {
 type ComisionDetalle = {
   fecha: string; turno_id: number | string; metodo_pago: string; procesador: string | null;
   monto: number; porcentaje_base: number; iva_porcentaje: number; porcentaje_total: number;
+  comision_base?: number; iva_comision?: number;
   comision: number; neto: number; advertencia: string | null;
+  origen?: "registrada" | "configuracion_actual" | null;
 };
 type ComisionesResumen = {
   brutoStand: number; comisionStand: number; netoStand: number; tasaEfectiva: number;
@@ -989,13 +992,14 @@ function BloqueComisiones({
           <button onClick={() => setVerDetalle((v) => !v)} className="mb-2 text-xs font-black uppercase text-white/50 hover:text-white">{verDetalle ? "Ocultar" : "Ver"} detalle de comisiones ({rows.length})</button>
           {verDetalle && (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-xs">
-                <thead className="text-left text-white/35"><tr><th className="pb-2">Fecha</th><th className="pb-2">{columnaRef}</th><th className="pb-2">Método</th><th className="pb-2">Procesador</th><th className="pb-2 text-right">Bruto</th><th className="pb-2 text-right">% base</th><th className="pb-2 text-right">IVA</th><th className="pb-2 text-right">% total</th><th className="pb-2 text-right">Comisión</th><th className="pb-2 text-right">Neto</th></tr></thead>
+              <table className="w-full min-w-[980px] text-xs">
+                <thead className="text-left text-white/35"><tr><th className="pb-2">Fecha</th><th className="pb-2">{columnaRef}</th><th className="pb-2">Método</th><th className="pb-2">Procesador</th><th className="pb-2 text-right">Bruto</th><th className="pb-2 text-right">% base</th><th className="pb-2 text-right">IVA</th><th className="pb-2 text-right">% total</th><th className="pb-2 text-right">Com. base</th><th className="pb-2 text-right">IVA com.</th><th className="pb-2 text-right">Com. total</th><th className="pb-2 text-right">Neto</th></tr></thead>
                 <tbody>{rows.map((d, i) => (
                   <tr key={i} className="border-t border-white/5">
-                    <td className="py-1">{d.fecha}</td><td>{prefijoRef}{d.turno_id}</td><td className="uppercase">{d.metodo_pago}</td><td>{d.procesador || <span className="text-amber-300">—</span>}</td>
+                    <td className="py-1">{d.fecha}</td><td>{prefijoRef}{d.turno_id}</td><td className="uppercase">{d.metodo_pago}</td><td>{d.procesador ? (PROCESADOR_LABEL[d.procesador] ?? d.procesador) : <span className="text-amber-300">—</span>}</td>
                     <td className="text-right">{dinero2(d.monto)}</td><td className="text-right">{pctNum(d.porcentaje_base)}</td><td className="text-right">{d.iva_porcentaje}%</td><td className="text-right">{pctNum(d.porcentaje_total)}</td>
-                    <td className="text-right text-red-400">{dinero2(d.comision)}</td><td className="text-right text-green-400">{dinero2(d.neto)}</td>
+                    <td className="text-right text-red-300/80">{dinero2(d.comision_base ?? 0)}</td><td className="text-right text-red-300/80">{dinero2(d.iva_comision ?? 0)}</td>
+                    <td className="text-right text-red-400" title={d.origen === "registrada" ? "Comisión registrada al cobrar: no cambia aunque después cambie la tasa." : d.origen === "configuracion_actual" ? "Pago sin comisión registrada (anterior a Getnet): calculada con la tasa activa." : undefined}>{dinero2(d.comision)}</td><td className="text-right text-green-400">{dinero2(d.neto)}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -1334,7 +1338,7 @@ function TabCierre({ mes, cierre, onHecho }: { mes: string; cierre: CierreApi | 
           <FilaCierre label="Saldo inicial general" valor={cierre.saldo_inicial_general} />
           <FilaCierre label="+ Ingresos cobrados" valor={dg.ingresos} color="verde" />
           {(dg.reembolsos_reservas ?? 0) > 0 && <FilaCierre label="− Reembolsos de Reservas" valor={-(dg.reembolsos_reservas ?? 0)} color="rojo" />}
-          {dg.comisiones_cobro > 0 && <FilaCierre label="− Comisiones del stand (Point / PayWay)" valor={-dg.comisiones_cobro} color="rojo" />}
+          {dg.comisiones_cobro > 0 && <FilaCierre label="− Comisiones del stand (Mercado Pago / Payway / Getnet)" valor={-dg.comisiones_cobro} color="rojo" />}
           {(dg.comisiones_web ?? 0) > 0 && <FilaCierre label="− Comisiones web (Checkout Pro)" valor={-(dg.comisiones_web ?? 0)} color="rojo" />}
           {dg.financiamiento > 0 && <FilaCierre label="+ Financiamiento (préstamos)" valor={dg.financiamiento} color="verde" />}
           <FilaCierre label="− Costos" valor={-dg.costos} color="rojo" />
@@ -1692,7 +1696,7 @@ function TabComisiones({ mostrarAviso }: { mostrarAviso: (m: string) => void }) 
     <div className="space-y-4">
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
         <h3 className="mb-1 text-sm font-black uppercase text-white/60">Comisiones de cobro (solo acreditación rápida)</h3>
-        <p className="mb-3 text-[11px] text-white/40">Se aplican por pago individual a QR / Débito / Crédito según procesador. Efectivo y transferencia no tienen comisión. Porcentaje total = base × (1 + IVA/100).</p>
+        <p className="mb-3 text-[11px] text-white/40">Se aplican por pago individual a QR / Débito / Crédito según procesador. Efectivo y transferencia no tienen comisión. Comisión = bruto × % base, más el IVA sobre esa comisión. Un cambio de tasa vale para los cobros que se registren desde ese momento: los ya registrados conservan su comisión. No incluye IIBB, percepciones ni retenciones.</p>
         {loading ? <p className="text-white/50">Cargando...</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[680px] text-sm">
@@ -1953,7 +1957,7 @@ function diagnosticoMetrica(key: string, m: MetricasApi["metricas"], ctx: Metric
     case "comisiones_cobro":
     case "tasa_comision":
       diagnostico = "Las comisiones de cobro (QR/Débito/Crédito) son estimadas según la configuración por procesador. Se descuentan del ingreso bruto para obtener el neto que usa Finanzas.";
-      recomendacion = "Ajustá los porcentajes en la pestaña Comisiones si cambian tus condiciones con Mercado Pago o Payway.";
+      recomendacion = "Ajustá los porcentajes en la pestaña Comisiones si cambian tus condiciones con Mercado Pago, Payway o Getnet. El cambio vale para los cobros que se registren desde ese momento.";
       break;
     case "operating_margin":
     case "gross_margin":

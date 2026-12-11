@@ -176,7 +176,9 @@ const validar = (body: Record<string, unknown>, modalidad: "legacy" | "v2_10" = 
     "los medios de Gift Card son exactamente los de Finanzas",
   );
   assert.deepEqual([...MEDIOS_PAGO_GIFT_CARD], ["efectivo", "transferencia", "qr", "debito", "credito"]);
-  assert.deepEqual([...PROCESADORES_GIFT_CARD], [...PROCESADORES]);
+  // Procesadores: subconjunto fijo de los de Finanzas. Getnet (12/2026) es solo
+  // del Turnero: la base de gift_cards admite únicamente Mercado Pago y Payway.
+  assert.ok(PROCESADORES_GIFT_CARD.every((p) => (PROCESADORES as readonly string[]).includes(p)), "subconjunto de Finanzas");
   assert.deepEqual([...PROCESADORES_GIFT_CARD], ["mercado_pago", "payway"]);
 
   // La regla de qué medio lleva posnet es la de Finanzas, no una copia.
@@ -201,10 +203,13 @@ const validar = (body: Record<string, unknown>, modalidad: "legacy" | "v2_10" = 
       assert.ok(!r.ok && r.campo === "procesador", `${m} + "${String(p)}" se rechaza`);
       assert.ok(!r.ok && r.codigo === "procesador_invalido");
     }
-    for (const p of PROCESADORES) {
+    for (const p of PROCESADORES_GIFT_CARD) {
       const r = validar(base({ medio_pago: m, procesador: p }));
       assert.ok(r.ok && r.data.procesador === p, `${m} + ${p} se acepta`);
     }
+    // Getnet no se ofrece en Gift Cards: el servidor lo rechaza antes de la base.
+    const getnet = validar(base({ medio_pago: m, procesador: "getnet" }));
+    assert.ok(!getnet.ok && getnet.codigo === "procesador_invalido", `${m} + getnet se rechaza en Gift Cards`);
   }
 }
 

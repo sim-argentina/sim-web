@@ -3,18 +3,8 @@ import { failResponse } from "@/lib/apiError";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireStaffOrAdmin } from "@/lib/adminGuards";
 import { prepararAltaTurnero } from "@/lib/turneroComercial";
-
-function limpiarPagosDetalle(pagos: any[]) {
-  if (!Array.isArray(pagos)) return [];
-
-  return pagos
-    .map((pago) => ({
-      metodo_pago: pago?.metodo_pago || "qr",
-      monto: Number(pago?.monto) || 0,
-      posnet_pago: pago?.posnet_pago || null,
-    }))
-    .filter((pago) => pago.monto > 0);
-}
+import { limpiarPagosTurnero, registrarComisionesPagos } from "@/lib/finanzasComisiones";
+import { tasasComisionActivas } from "@/lib/comisionesCobroServidor";
 
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -90,7 +80,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const pagosDetalle = limpiarPagosDetalle(body.pagos_detalle || []);
+    // Del navegador solo se toman medio, monto y posnet. La comisión de cada pago
+    // con posnet la calcula el servidor con la tasa vigente y queda guardada en el
+    // propio pago (Finanzas no la recalcula si después cambia la tasa).
+    const pagosDetalle = registrarComisionesPagos(
+      limpiarPagosTurnero(body.pagos_detalle || []),
+      null,
+      await tasasComisionActivas(),
+      new Date().toISOString(),
+    );
     const totalPagos = pagosDetalle.reduce((acc, pago) => acc + pago.monto, 0);
     const posnets = pagosDetalle
       .map((pago) => pago.posnet_pago)

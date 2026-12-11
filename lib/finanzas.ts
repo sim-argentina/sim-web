@@ -486,7 +486,7 @@ export type ResumenPorFuente = {
   transferenciasEntrantes: number;
   transferenciasSalientes: number;
   comisiones: number; // comisiones totales imputadas a la fuente (stand + web)
-  comisionesStand: number; // Point/QR/Débito/Crédito y PayWay (estimadas por config)
+  comisionesStand: number; // QR/Débito/Crédito con Mercado Pago, Payway o Getnet (registradas al cobrar o, sin foto, por config)
   comisionesWeb: number; // Checkout Pro (cargos REALES informados por Mercado Pago)
   reembolsos: number; // reembolsos de Reservas devueltos por la fuente (hoy solo Mercado Pago)
   egresos: number; // total egresos (costos+gastos+inversiones+sueldo+otros+pagosDeuda)
@@ -500,7 +500,11 @@ export type ResumenPorFuente = {
 export type ComisionDetalleFila = {
   fecha: string; turno_id: number | string; metodo_pago: string; procesador: string | null;
   monto: number; porcentaje_base: number; iva_porcentaje: number; porcentaje_total: number;
+  comision_base: number; iva_comision: number; // comisión base y su IVA (21 % sobre la comisión)
   comision: number; neto: number; advertencia: string | null;
+  // "registrada": la comisión que se guardó al cobrar (no se recalcula si cambia la
+  // tasa). "configuracion_actual": pago sin foto (anterior a Getnet), tasa activa.
+  origen: "registrada" | "configuracion_actual" | null;
 };
 export type ComisionAdvertencia = {
   fecha: string; turno_id: number | string; metodo_pago: string; monto: number;

@@ -8,6 +8,9 @@ import { turnosDeReserva } from "@/lib/reservasPresentacion";
 // Cambio que queda en la caja al cierre: nota operativa aparte, no entra en el
 // resumen del día ni en las métricas.
 import CambioEnCaja from "./CambioEnCaja";
+// Posnets del local (MP, PayWay, Getnet): la misma lista que reconoce Finanzas.
+// La comisión NO se calcula acá: la decide el servidor al guardar.
+import { POSNETS_TURNERO } from "@/lib/finanzasComisiones";
 
 type PagoDetalle = {
   metodo_pago: string;
@@ -85,7 +88,7 @@ type FilaTurnero =
   | { origen: "reserva"; hora: string; reserva: ReservaOp };
 
 const SIMULADORES = ["Ferrari", "Alpine", "McLaren", "Red Bull"];
-const POSNETS = ["MP", "PayWay"];
+const POSNETS: readonly string[] = POSNETS_TURNERO;
 const METODOS_PAGO = [
   { value: "qr", label: "QR" },
   { value: "efectivo", label: "Efectivo" },
