@@ -505,6 +505,8 @@ export type ComisionDetalleFila = {
   // "registrada": la comisión que se guardó al cobrar (no se recalcula si cambia la
   // tasa). "configuracion_actual": pago sin foto (anterior a Getnet), tasa activa.
   origen: "registrada" | "configuracion_actual" | null;
+  // Tarifa registrada en procesadores con bonificación (Getnet "Pago Inmediato").
+  tarifa?: "promo_pago_inmediato" | "inmediato_normal" | "frontera_pendiente" | null;
 };
 export type ComisionAdvertencia = {
   fecha: string; turno_id: number | string; metodo_pago: string; monto: number;

@@ -74,6 +74,7 @@ type ComisionDetalle = {
   comision_base?: number; iva_comision?: number;
   comision: number; neto: number; advertencia: string | null;
   origen?: "registrada" | "configuracion_actual" | null;
+  tarifa?: "promo_pago_inmediato" | "inmediato_normal" | "frontera_pendiente" | null;
 };
 type ComisionesResumen = {
   brutoStand: number; comisionStand: number; netoStand: number; tasaEfectiva: number;
@@ -103,6 +104,13 @@ type ComisionesWebResumen = {
 type ComisionConfigRow = {
   id: string; procesador: string; metodo_pago: string; porcentaje_base: number;
   aplica_iva: boolean; iva_porcentaje: number; acreditacion: string; activa: boolean;
+  porcentaje_base_promo?: number | null;
+};
+
+type PromoResumenRow = {
+  procesador: string; nombre: string; desde: string | null; hasta: string; tope_mensual: number;
+  regla_frontera: "pendiente" | "A" | "B"; activa: boolean; mes: string; vigente_hoy: boolean;
+  consumido_mes: number | null; disponible_mes: number | null; pagos_frontera_pendiente: number;
 };
 
 type ResumenApi = {
@@ -999,7 +1007,7 @@ function BloqueComisiones({
                     <td className="py-1">{d.fecha}</td><td>{prefijoRef}{d.turno_id}</td><td className="uppercase">{d.metodo_pago}</td><td>{d.procesador ? (PROCESADOR_LABEL[d.procesador] ?? d.procesador) : <span className="text-amber-300">—</span>}</td>
                     <td className="text-right">{dinero2(d.monto)}</td><td className="text-right">{pctNum(d.porcentaje_base)}</td><td className="text-right">{d.iva_porcentaje}%</td><td className="text-right">{pctNum(d.porcentaje_total)}</td>
                     <td className="text-right text-red-300/80">{dinero2(d.comision_base ?? 0)}</td><td className="text-right text-red-300/80">{dinero2(d.iva_comision ?? 0)}</td>
-                    <td className="text-right text-red-400" title={d.origen === "registrada" ? "Comisión registrada al cobrar: no cambia aunque después cambie la tasa." : d.origen === "configuracion_actual" ? "Pago sin comisión registrada (anterior a Getnet): calculada con la tasa activa." : undefined}>{dinero2(d.comision)}</td><td className="text-right text-green-400">{dinero2(d.neto)}</td>
+                    <td className="text-right text-red-400" title={[d.origen === "registrada" ? "Comisión registrada al cobrar: no cambia aunque después cambie la tasa." : d.origen === "configuracion_actual" ? "Pago sin comisión registrada (anterior a Getnet): calculada con la tasa activa." : "", d.tarifa === "promo_pago_inmediato" ? "Tarifa de Pago Inmediato bonificado: solo el arancel base." : d.tarifa === "inmediato_normal" ? "Tasa normal de acreditación inmediata (cupo agotado o fuera de vigencia)." : d.tarifa === "frontera_pendiente" ? "Cruzó el cupo mensual: registrada con la tasa normal hasta confirmar la regla de Getnet." : ""].filter(Boolean).join(" ") || undefined}>{d.tarifa === "promo_pago_inmediato" ? <span className="mr-1 text-[9px] font-black text-emerald-300">PROMO</span> : d.tarifa === "frontera_pendiente" ? <span className="mr-1 text-[9px] font-black text-amber-300">REVISAR</span> : null}{dinero2(d.comision)}</td><td className="text-right text-green-400">{dinero2(d.neto)}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -1666,7 +1674,10 @@ function TabSueldo({ mes, resumen, movimientos, cuentasPorId, categoriasPorId, o
 
 function TabComisiones({ mostrarAviso }: { mostrarAviso: (m: string) => void }) {
   const [rows, setRows] = useState<ComisionConfigRow[]>([]);
+  const [promos, setPromos] = useState<PromoResumenRow[]>([]);
+  const [promosError, setPromosError] = useState(false);
   const [editing, setEditing] = useState<Record<string, string>>({});
+  const [editingPromo, setEditingPromo] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
   const cargar = useCallback(async () => {
@@ -1674,17 +1685,29 @@ function TabComisiones({ mostrarAviso }: { mostrarAviso: (m: string) => void }) 
     try {
       const r = await fetch("/api/admin/finanzas/comisiones", { cache: "no-store" });
       const d = await r.json();
-      if (r.ok) setRows(d.comisiones || []);
+      if (r.ok) { setRows(d.comisiones || []); setPromos(d.promos || []); setPromosError(Boolean(d.promos_error)); }
     } finally { setLoading(false); }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
 
   const guardar = async (row: ComisionConfigRow) => {
     const val = editing[row.id] ?? String(row.porcentaje_base);
-    const r = await fetch("/api/admin/finanzas/comisiones", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, porcentaje_base: Number(val) }) });
+    const cambios: Record<string, unknown> = { id: row.id, porcentaje_base: Number(val) };
+    if (row.porcentaje_base_promo !== null && row.porcentaje_base_promo !== undefined) {
+      cambios.porcentaje_base_promo = Number(editingPromo[row.id] ?? String(row.porcentaje_base_promo));
+    }
+    const r = await fetch("/api/admin/finanzas/comisiones", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cambios) });
     if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || "Error"); return; }
     mostrarAviso("Comisión actualizada"); cargar();
   };
+  const guardarPromo = async (procesador: string, cambios: Record<string, unknown>) => {
+    const r = await fetch("/api/admin/finanzas/comisiones/promos", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ procesador, ...cambios }) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || "Error"); return; }
+    mostrarAviso("Bonificación actualizada"); cargar();
+  };
+  const totalPct = (row: ComisionConfigRow, base: number) => (row.aplica_iva ? base * (1 + row.iva_porcentaje / 100) : base);
+  const fechaAr = (s: string | null) => (s ? s.split("-").reverse().join("/") : "");
+  const hayPromo = rows.some((r) => r.porcentaje_base_promo !== null && r.porcentaje_base_promo !== undefined);
   const toggleActiva = async (row: ComisionConfigRow) => {
     const r = await fetch("/api/admin/finanzas/comisiones", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, activa: !row.activa }) });
     if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || "Error"); return; }
@@ -1697,19 +1720,51 @@ function TabComisiones({ mostrarAviso }: { mostrarAviso: (m: string) => void }) 
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
         <h3 className="mb-1 text-sm font-black uppercase text-white/60">Comisiones de cobro (solo acreditación rápida)</h3>
         <p className="mb-3 text-[11px] text-white/40">Se aplican por pago individual a QR / Débito / Crédito según procesador. Efectivo y transferencia no tienen comisión. Comisión = bruto × % base, más el IVA sobre esa comisión. Un cambio de tasa vale para los cobros que se registren desde ese momento: los ya registrados conservan su comisión. No incluye IIBB, percepciones ni retenciones.</p>
+        {!loading && promos.map((p) => (
+          <div key={p.procesador} className="mb-3 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.06] p-3 text-xs" data-promo={p.procesador}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-black uppercase text-white">{PROCESADOR_LABEL[p.procesador as keyof typeof PROCESADOR_LABEL] ?? p.procesador} · {p.nombre}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${p.vigente_hoy ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10 text-white/50"}`}>{p.vigente_hoy ? "Activa" : p.activa ? "Fuera de vigencia" : "Desactivada"}</span>
+              <span className="text-white/60">{p.desde ? `desde ${fechaAr(p.desde)} ` : "desde el alta "}hasta {fechaAr(p.hasta)} inclusive</span>
+            </div>
+            <p className="mt-1 text-white/70">Cupo mensual: <b className="text-white">{dinero(p.tope_mensual)}</b> de ventas brutas con débito y crédito (el QR no consume cupo).
+              {p.consumido_mes !== null && p.disponible_mes !== null ? <> Consumido este mes: <b className="text-white">{dinero(p.consumido_mes)}</b> · Disponible: <b className="text-emerald-300">{dinero(p.disponible_mes)}</b>.</> : <> No se pudo calcular lo consumido este mes.</>}
+            </p>
+            <p className="mt-1 text-white/50">Dentro del cupo se cobra solo el arancel base (columna «% promo»); superado el cupo o terminada la bonificación, la tasa normal de acreditación inmediata («% base»).
+              {p.regla_frontera === "pendiente" ? " La venta que cruza el cupo se registra con la tasa normal y queda marcada: la regla de Getnet para ese caso está pendiente de confirmar." : p.regla_frontera === "A" ? " La venta que cruza el cupo queda bonificada entera." : " La venta que cruza el cupo se bonifica hasta el tope y paga la tasa normal sobre el excedente."}
+              {p.pagos_frontera_pendiente > 0 ? <b className="text-amber-300"> Este mes hay {p.pagos_frontera_pendiente} pago(s) marcados para revisar.</b> : null}
+            </p>
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <label className="flex flex-col text-[10px] font-black uppercase text-white/40">Desde (vacío = alta)<input type="date" defaultValue={p.desde ?? ""} onChange={(e) => setEditingPromo((x) => ({ ...x, [`${p.procesador}:desde`]: e.target.value }))} className="rounded-lg border border-white/15 bg-black px-2 py-1 text-xs font-bold text-white outline-none focus:border-red-500" /></label>
+              <label className="flex flex-col text-[10px] font-black uppercase text-white/40">Hasta<input type="date" defaultValue={p.hasta} onChange={(e) => setEditingPromo((x) => ({ ...x, [`${p.procesador}:hasta`]: e.target.value }))} className="rounded-lg border border-white/15 bg-black px-2 py-1 text-xs font-bold text-white outline-none focus:border-red-500" /></label>
+              <label className="flex flex-col text-[10px] font-black uppercase text-white/40">Cupo mensual ($)<input type="number" min={1} step="1" defaultValue={p.tope_mensual} onChange={(e) => setEditingPromo((x) => ({ ...x, [`${p.procesador}:tope`]: e.target.value }))} className="w-32 rounded-lg border border-white/15 bg-black px-2 py-1 text-right text-xs font-bold text-white outline-none focus:border-red-500" /></label>
+              <label className="flex items-center gap-1 pb-1 text-[10px] font-black uppercase text-white/50"><input type="checkbox" checked={p.activa} onChange={() => guardarPromo(p.procesador, { activa: !p.activa })} className="h-4 w-4 accent-red-500" />Activa</label>
+              <button onClick={() => {
+                const k = (c: string) => editingPromo[`${p.procesador}:${c}`];
+                const cambios: Record<string, unknown> = {};
+                if (k("desde") !== undefined) cambios.desde = k("desde") || null;
+                if (k("hasta") !== undefined) cambios.hasta = k("hasta");
+                if (k("tope") !== undefined) cambios.tope_mensual = Number(k("tope"));
+                if (Object.keys(cambios).length) guardarPromo(p.procesador, cambios);
+              }} className="rounded-lg bg-red-600 px-3 py-1 text-xs font-black uppercase hover:bg-red-700">Guardar</button>
+            </div>
+          </div>
+        ))}
+        {!loading && promosError ? <p className="mb-3 text-[11px] text-amber-300">No se pudo leer la bonificación de procesadores.</p> : null}
         {loading ? <p className="text-white/50">Cargando...</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[680px] text-sm">
-              <thead className="text-left text-[10px] font-black uppercase tracking-[0.12em] text-white/35"><tr><th className="pb-2">Procesador</th><th className="pb-2">Método</th><th className="pb-2 text-right">% base</th><th className="pb-2 text-right">IVA</th><th className="pb-2 text-right">% total</th><th className="pb-2">Acreditación</th><th className="pb-2">Activa</th><th className="pb-2"></th></tr></thead>
+              <thead className="text-left text-[10px] font-black uppercase tracking-[0.12em] text-white/35"><tr><th className="pb-2">Procesador</th><th className="pb-2">Método</th>{hayPromo ? <th className="pb-2 text-right" title="Arancel base mientras rige la bonificación y dentro del cupo">% promo</th> : null}<th className="pb-2 text-right">% base</th><th className="pb-2 text-right">IVA</th><th className="pb-2 text-right">% total</th><th className="pb-2 pl-4">Acreditación</th><th className="pb-2">Activa</th><th className="pb-2"></th></tr></thead>
               <tbody className="divide-y divide-white/5">
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td className="py-2 font-bold capitalize">{row.procesador.replace("_", " ")}</td>
+                    <td className="py-2 font-bold">{PROCESADOR_LABEL[row.procesador as keyof typeof PROCESADOR_LABEL] ?? row.procesador}</td>
                     <td className="py-2 uppercase">{row.metodo_pago}</td>
+                    {hayPromo ? <td className="py-2 text-right">{row.porcentaje_base_promo !== null && row.porcentaje_base_promo !== undefined ? <><input type="number" step="0.01" min={0} defaultValue={row.porcentaje_base_promo} onChange={(e) => setEditingPromo((x) => ({ ...x, [row.id]: e.target.value }))} className="w-20 rounded-lg border border-emerald-400/30 bg-black px-2 py-1 text-right text-sm font-bold outline-none focus:border-red-500" />%<div className="text-[10px] text-emerald-300/80">{pctNum(totalPct(row, Number(row.porcentaje_base_promo)))} c/IVA</div></> : <span className="text-white/25">—</span>}</td> : null}
                     <td className="py-2 text-right"><input type="number" step="0.01" min={0} defaultValue={row.porcentaje_base} onChange={(e) => setEditing((x) => ({ ...x, [row.id]: e.target.value }))} className="w-20 rounded-lg border border-white/15 bg-black px-2 py-1 text-right text-sm font-bold outline-none focus:border-red-500" />%</td>
                     <td className="py-2 text-right">{row.aplica_iva ? `${row.iva_porcentaje}%` : "—"}</td>
                     <td className="py-2 text-right font-black text-white">{pctNum(total(row))}</td>
-                    <td className="py-2 text-white/60">{row.acreditacion === "inmediata" ? "Inmediata" : "24 hs"}</td>
+                    <td className="py-2 pl-4 text-white/60">{row.acreditacion === "inmediata" ? "Inmediata" : "24 hs"}</td>
                     <td className="py-2"><input type="checkbox" checked={row.activa} onChange={() => toggleActiva(row)} className="h-4 w-4 accent-red-500" /></td>
                     <td className="py-2"><button onClick={() => guardar(row)} className="rounded-lg bg-red-600 px-3 py-1 text-xs font-black uppercase hover:bg-red-700">Guardar</button></td>
                   </tr>

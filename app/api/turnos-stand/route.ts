@@ -4,7 +4,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireStaffOrAdmin } from "@/lib/adminGuards";
 import { prepararAltaTurnero } from "@/lib/turneroComercial";
 import { limpiarPagosTurnero, registrarComisionesPagos } from "@/lib/finanzasComisiones";
-import { tasasComisionActivas } from "@/lib/comisionesCobroServidor";
+import { contextoComisiones } from "@/lib/comisionesCobroServidor";
+import { hoyEnSim } from "@/lib/agenda";
 
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -83,11 +84,17 @@ export async function POST(req: Request) {
     // Del navegador solo se toman medio, monto y posnet. La comisión de cada pago
     // con posnet la calcula el servidor con la tasa vigente y queda guardada en el
     // propio pago (Finanzas no la recalcula si después cambia la tasa).
+    // La fecha comercial (Argentina) del turno decide la vigencia de una
+    // bonificación y el mes de su cupo (Getnet "Pago Inmediato").
+    const pagosLimpios = limpiarPagosTurnero(body.pagos_detalle || []);
+    const fechaComercial = /^\d{4}-\d{2}-\d{2}$/.test(String(body.fecha ?? "")) ? String(body.fecha) : hoyEnSim();
+    const comisiones = await contextoComisiones(pagosLimpios, fechaComercial, null);
     const pagosDetalle = registrarComisionesPagos(
-      limpiarPagosTurnero(body.pagos_detalle || []),
+      pagosLimpios,
       null,
-      await tasasComisionActivas(),
+      comisiones.config,
       new Date().toISOString(),
+      comisiones.opciones,
     );
     const totalPagos = pagosDetalle.reduce((acc, pago) => acc + pago.monto, 0);
     const posnets = pagosDetalle

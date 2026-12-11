@@ -4,6 +4,8 @@ import { requireAdmin } from "@/lib/adminGuards";
 import { failResponse } from "@/lib/apiError";
 import { registrarFinLog } from "@/lib/finanzas";
 import { isValidUuid } from "@/lib/security";
+import { resumenPromos } from "@/lib/comisionesCobroServidor";
+import { hoyEnSim } from "@/lib/agenda";
 
 // Configuración de comisiones de cobro. Solo admin (RLS deny-all; service_role).
 export async function GET() {
@@ -15,10 +17,14 @@ export async function GET() {
     .order("procesador", { ascending: true })
     .order("metodo_pago", { ascending: true });
   if (error) return failResponse(500, "Error cargando comisiones", { logContext: "finanzas comisiones GET", error });
-  return NextResponse.json({ comisiones: data ?? [] });
+  // Bonificaciones con cupo (Getnet "Pago Inmediato") y lo consumido en el mes
+  // de hoy (fecha comercial de Argentina). Si no se pueden leer, la tabla de
+  // tasas se muestra igual.
+  const promos = await resumenPromos(hoyEnSim()).catch(() => null);
+  return NextResponse.json({ comisiones: data ?? [], promos: promos ?? [], promos_error: promos === null });
 }
 
-// PATCH { id, porcentaje_base?, aplica_iva?, iva_porcentaje?, acreditacion?, activa? }
+// PATCH { id, porcentaje_base?, porcentaje_base_promo?, aplica_iva?, iva_porcentaje?, acreditacion?, activa? }
 export async function PATCH(req: Request) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
@@ -32,6 +38,19 @@ export async function PATCH(req: Request) {
       const p = Number(body.porcentaje_base);
       if (!Number.isFinite(p) || p < 0 || p > 100) return NextResponse.json({ error: "Porcentaje base inválido" }, { status: 400 });
       updates.porcentaje_base = p;
+    }
+    // Arancel base durante la bonificación. Solo se puede cambiar en filas que ya
+    // lo tienen (no se inventan promociones desde el panel).
+    if (body.porcentaje_base_promo !== undefined) {
+      const p = Number(body.porcentaje_base_promo);
+      if (body.porcentaje_base_promo === null || !Number.isFinite(p) || p < 0 || p > 100) {
+        return NextResponse.json({ error: "Porcentaje promocional inválido" }, { status: 400 });
+      }
+      const { data: fila } = await supabaseAdmin.from("fin_comisiones_cobro").select("porcentaje_base_promo").eq("id", id).maybeSingle();
+      if (!fila || fila.porcentaje_base_promo === null) {
+        return NextResponse.json({ error: "Este medio no tiene tarifa promocional" }, { status: 400 });
+      }
+      updates.porcentaje_base_promo = p;
     }
     if (typeof body.aplica_iva === "boolean") updates.aplica_iva = body.aplica_iva;
     if (body.iva_porcentaje !== undefined) {

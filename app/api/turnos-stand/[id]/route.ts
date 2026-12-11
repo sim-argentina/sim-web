@@ -5,7 +5,8 @@ import { requireStaffOrAdmin, requireAdmin } from "@/lib/adminGuards";
 import { prepararEdicionTurnero } from "@/lib/turneroComercial";
 import { modalidadDeFila } from "@/lib/minutosComerciales";
 import { limpiarPagosTurnero, registrarComisionesPagos } from "@/lib/finanzasComisiones";
-import { tasasComisionActivas } from "@/lib/comisionesCobroServidor";
+import { contextoComisiones } from "@/lib/comisionesCobroServidor";
+import { hoyEnSim } from "@/lib/agenda";
 
 export async function PATCH(
   req: Request,
@@ -32,11 +33,17 @@ export async function PATCH(
     // (mismo medio, posnet y monto) conserva su comisión registrada; solo los
     // pagos nuevos o cambiados se calculan con la tasa vigente. Nada se duplica:
     // pagos_detalle se reemplaza entero, como siempre.
+    // Bonificación con cupo (Getnet): la fecha comercial del turno decide la
+    // vigencia y el mes; el cupo consumido se cuenta sin este mismo turno.
+    const pagosLimpios = limpiarPagosTurnero(body.pagos_detalle || []);
+    const fechaComercial = /^\d{4}-\d{2}-\d{2}$/.test(String(body.fecha ?? "")) ? String(body.fecha) : hoyEnSim();
+    const comisiones = await contextoComisiones(pagosLimpios, fechaComercial, id);
     const pagosDetalle = registrarComisionesPagos(
-      limpiarPagosTurnero(body.pagos_detalle || []),
+      pagosLimpios,
       actual.pagos_detalle,
-      await tasasComisionActivas(),
+      comisiones.config,
       new Date().toISOString(),
+      comisiones.opciones,
     );
     const totalPagos = pagosDetalle.reduce((acc, pago) => acc + pago.monto, 0);
     const posnets = pagosDetalle

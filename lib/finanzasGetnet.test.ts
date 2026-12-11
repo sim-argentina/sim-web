@@ -243,7 +243,7 @@ for (const metodo of ["efectivo", "transferencia"]) {
 // ── Config desde filas de fin_comisiones_cobro (como llegan de la base) ─────
 {
   const m = configPorClave([{ procesador: "getnet", metodo_pago: "debito", porcentaje_base: "1.53", aplica_iva: true, iva_porcentaje: "21", activa: true }]);
-  assert.deepEqual(m["getnet:debito"], cfg("getnet", "debito", 1.53));
+  assert.deepEqual(m["getnet:debito"], { ...cfg("getnet", "debito", 1.53), porcentaje_base_promo: null });
 }
 
 // ── Cableado: Turnero, API, Finanzas, migración ─────────────────────────────
@@ -252,7 +252,7 @@ for (const metodo of ["efectivo", "transferencia"]) {
   assert.ok(turnero.includes("const POSNETS: readonly string[] = POSNETS_TURNERO;"), "el Turnero ofrece los posnets de Finanzas");
   for (const ruta of ["app/api/turnos-stand/route.ts", "app/api/turnos-stand/[id]/route.ts"]) {
     const s = leer(ruta);
-    assert.ok(s.includes("registrarComisionesPagos(") && s.includes("limpiarPagosTurnero(") && s.includes("await tasasComisionActivas()"), `${ruta}: comisión decidida en el servidor`);
+    assert.ok(s.includes("registrarComisionesPagos(") && s.includes("limpiarPagosTurnero(") && s.includes("await contextoComisiones("), `${ruta}: comisión decidida en el servidor`);
     assert.ok(!/body\.pagos_detalle[^)]*\.comision|porcentaje_base:\s*body/.test(s), `${ruta}: nada de la comisión llega del navegador`);
   }
   assert.ok(leer("app/api/turnos-stand/[id]/route.ts").includes('select("modalidad, pagos_detalle")'), "la edición lee los pagos guardados para conservar su comisión");

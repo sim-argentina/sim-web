@@ -185,5 +185,12 @@ ventas-alquileres-iva-usd.sql
 # QR 0,80 %, + IVA 21 %, acreditación inmediata). No toca MP/Payway ni pagos.
 getnet-comisiones.sql
 
+# ── 13p. Getnet: Pago Inmediato bonificado con cupo mensual ──────────────────
+# Aditiva e idempotente: porcentaje_base_promo (Getnet débito 1,00 %, crédito
+# 2,00 %) y fin_promos_procesador (hasta 28/02/2027, cupo $2.000.000 brutos por
+# mes, regla de la venta que cruza el cupo 'pendiente'). No toca tasas normales,
+# MP/Payway ni pagos.
+getnet-promo-pago-inmediato.sql
+
 # ── 14. Fixtures de la base de pruebas (configuración, cero datos de negocio) ──
 fixtures-pruebas.sql
