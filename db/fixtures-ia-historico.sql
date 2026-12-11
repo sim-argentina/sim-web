@@ -234,7 +234,7 @@ where c.nombre = 'TEST_IA_HIST_2026 campeonato';
 -- canónica, imputados por mes contable.
 insert into public.fin_movimientos (fecha, mes_contable, ambito, tipo, clasificacion, cuenta_origen_id, categoria_id, descripcion, monto, origen, creado_por)
 select v.fecha::date, v.mes, 'sim', 'ingreso', 'ingreso',
-       (select id from public.fin_cuentas where nombre = 'Mercado Pago' limit 1),
+       (select id from public.fin_cuentas where ambito = 'sim' and tipo = 'mercado_pago' and activa order by orden limit 1),
        (select id from public.fin_categorias where tipo = 'ingreso' order by nombre limit 1),
        v.detalle, v.monto, 'manual', 'TEST_IA_HIST_2026'
 from (values

@@ -690,7 +690,7 @@ export function CalendarioFinanciero({
             <Campo label="Cuenta estimada">
               <select value={evForm.cuenta_estimada} onChange={(e) => setEvForm({ ...evForm, cuenta_estimada: e.target.value })} className={inputCls}>
                 <option value="efectivo">Efectivo</option>
-                <option value="mercado_pago">Mercado Pago</option>
+                <option value="mercado_pago">Transferencia</option>
               </select>
             </Campo>
             <Campo label="Categoría">
@@ -765,7 +765,7 @@ export function CalendarioFinanciero({
             <Campo label="Cuenta estimada">
               <select value={deudaForm.cuenta_estimada} onChange={(e) => setDeudaForm({ ...deudaForm, cuenta_estimada: e.target.value })} className={inputCls}>
                 <option value="efectivo">Efectivo</option>
-                <option value="mercado_pago">Mercado Pago</option>
+                <option value="mercado_pago">Transferencia</option>
               </select>
             </Campo>
             <Campo label="Categoría">
@@ -805,7 +805,7 @@ export function CalendarioFinanciero({
               <Campo label="¿Dónde entra la plata?">
                 <select value={prestForm.cuenta_destino} onChange={(e) => setPrestForm({ ...prestForm, cuenta_destino: e.target.value })} className={inputCls}>
                   <option value="efectivo">Efectivo</option>
-                  <option value="mercado_pago">Mercado Pago</option>
+                  <option value="mercado_pago">Transferencia</option>
                 </select>
               </Campo>
               <div className="md:col-span-2 flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
@@ -881,7 +881,7 @@ export function CalendarioFinanciero({
             <Campo label="Cuenta estimada">
               <select value={recForm.cuenta_estimada} onChange={(e) => setRecForm({ ...recForm, cuenta_estimada: e.target.value })} className={inputCls}>
                 <option value="efectivo">Efectivo</option>
-                <option value="mercado_pago">Mercado Pago</option>
+                <option value="mercado_pago">Transferencia</option>
               </select>
             </Campo>
             {TIPOS_COBRO.includes(recForm.tipo) && (

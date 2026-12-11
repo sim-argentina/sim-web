@@ -1,13 +1,14 @@
 "use client";
 
 // Módulo Finanzas — UI admin (modelo de caja de SIM).
-// Sin ámbitos, sin Banco, sin retiros. Cuentas: Efectivo / Mercado Pago.
+// Sin ámbitos, sin Banco, sin retiros. Cuentas: Efectivo / Transferencia (tipo interno mercado_pago).
 // Saldo inicial general, "Mi sueldo", métricas con detalle y diagnóstico.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarioFinanciero, SaludFinanciera } from "./CalendarioFinanciero";
 import type { InformeDeuda } from "./informePdf";
 import { PROCESADOR_LABEL } from "@/lib/finanzasComisiones";
+import { nombreFuente } from "@/lib/finanzasFuentes";
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -278,7 +279,7 @@ function labelMesLargo(mes: string): string {
   return `${n[m - 1]} ${y}`;
 }
 function tipoCuentaLabel(t: string): string {
-  return t === "efectivo" ? "Efectivo" : "Mercado Pago";
+  return nombreFuente(t);
 }
 
 const TIPO_LABEL: Record<string, string> = { ingreso: "Ingreso", egreso: "Egreso", transferencia: "Transferencia", ajuste: "Ajuste" };
@@ -751,7 +752,7 @@ export default function FinanzasClient() {
             ) : (
               <Campo label={movForm.tipo === "ingreso" ? "Fuente del ingreso *" : "Cuenta / fuente *"}>
                 <select value={movForm.cuenta_origen_id} onChange={(e) => setMovForm({ ...movForm, cuenta_origen_id: e.target.value })} className={`${inputCls} ${!movForm.cuenta_origen_id ? "border-amber-500/60" : ""}`}>
-                  <option value="">{movForm.tipo === "ingreso" ? "¿Entró por Efectivo o Mercado Pago?" : "Elegir Efectivo / Mercado Pago..."}</option>{cuentasActivas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  <option value="">{movForm.tipo === "ingreso" ? "¿Entró por Efectivo o Transferencia?" : "Elegir Efectivo / Transferencia..."}</option>{cuentasActivas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                 </select>
               </Campo>
             )}
@@ -766,7 +767,7 @@ export default function FinanzasClient() {
             <Campo label="Descripción"><input type="text" value={movForm.descripcion} onChange={(e) => setMovForm({ ...movForm, descripcion: e.target.value })} placeholder="Ej: Alquiler julio" className={`${inputCls} placeholder:text-white/30`} /></Campo>
             <div className="md:col-span-2"><Campo label="Observaciones"><input type="text" value={movForm.observaciones} onChange={(e) => setMovForm({ ...movForm, observaciones: e.target.value })} placeholder="Notas internas" className={`${inputCls} placeholder:text-white/30`} /></Campo></div>
           </div>
-          {movForm.esSueldo && <p className="mt-3 text-xs text-white/40">Gasto personal: sale de la caja del stand (Efectivo o MP) y se descuenta de tu sueldo del mes.</p>}
+          {movForm.esSueldo && <p className="mt-3 text-xs text-white/40">Gasto personal: sale de la caja del stand (Efectivo o Transferencia) y se descuenta de tu sueldo del mes.</p>}
           <div className="mt-5 flex justify-end gap-2">
             <button onClick={() => setMovForm(null)} className="rounded-xl border border-white/15 px-5 py-2.5 text-xs font-black uppercase text-white/60 hover:border-white hover:text-white">Cancelar</button>
             <button onClick={guardarMovimiento} disabled={guardando || !movForm.monto || Number(movForm.monto) <= 0 || (movForm.tipo !== "ajuste" && !movForm.cuenta_origen_id) || (movForm.tipo === "ajuste" && !movForm.cuenta_origen_id && !movForm.cuenta_destino_id)} className="rounded-xl bg-red-600 px-6 py-2.5 text-xs font-black uppercase transition hover:bg-red-700 disabled:bg-white/10 disabled:text-white/30">
@@ -792,7 +793,7 @@ export default function FinanzasClient() {
             </Campo>
             <Campo label="Monto"><input type="number" min={0} value={transfForm.monto} onChange={(e) => setTransfForm({ ...transfForm, monto: e.target.value })} placeholder="0" className={`${inputCls} placeholder:text-white/30`} /></Campo>
             <Campo label="Fecha"><input type="date" value={transfForm.fecha} onChange={(e) => setTransfForm({ ...transfForm, fecha: e.target.value })} className={inputCls} /></Campo>
-            <div className="md:col-span-2"><Campo label="Observación"><input type="text" value={transfForm.descripcion} onChange={(e) => setTransfForm({ ...transfForm, descripcion: e.target.value })} placeholder="Ej: paso efectivo a MP" className={`${inputCls} placeholder:text-white/30`} /></Campo></div>
+            <div className="md:col-span-2"><Campo label="Observación"><input type="text" value={transfForm.descripcion} onChange={(e) => setTransfForm({ ...transfForm, descripcion: e.target.value })} placeholder="Ej: paso efectivo a Transferencia" className={`${inputCls} placeholder:text-white/30`} /></Campo></div>
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <button onClick={() => setTransfForm(null)} className="rounded-xl border border-white/15 px-5 py-2.5 text-xs font-black uppercase text-white/60 hover:border-white hover:text-white">Cancelar</button>
@@ -857,7 +858,7 @@ const LABEL_PRODUCTO_WEB: Record<string, string> = {
 // estimadas por configuración: son los cargos REALES que Mercado Pago informó
 // pago por pago (comisión + retenciones), contrastados contra
 // net_received_amount. Finanzas suma el BRUTO al revenue y descuenta estos
-// cargos del saldo de Mercado Pago: nunca se descuentan dos veces.
+// cargos del saldo de Transferencia (donde acredita Mercado Pago): nunca se descuentan dos veces.
 function BloqueComisionesWeb({ com }: { com: ComisionesWebResumen | null }) {
   const [verDetalle, setVerDetalle] = useState(false);
   if (!com) return null;
@@ -868,14 +869,14 @@ function BloqueComisionesWeb({ com }: { com: ComisionesWebResumen | null }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <CardKpi titulo="Ingresos web brutos" valor={dinero(com.bruto)} detalle="Lo que pagó el cliente" />
         <CardKpi titulo="Comisiones Checkout Pro" valor={dinero(com.cargos)} color="rojo" detalle="Cargos reales de Mercado Pago" />
-        <CardKpi titulo="Neto web acreditado" valor={dinero(com.neto)} color="verde" detalle="Lo que entró a Mercado Pago" />
+        <CardKpi titulo="Neto web acreditado" valor={dinero(com.neto)} color="verde" detalle="Lo que Mercado Pago acreditó en Transferencia" />
         <CardKpi titulo="Tasa efectiva" valor={pct(com.tasaEfectiva)} detalle="Cargos / bruto" />
       </div>
 
       {com.cantidadSinDatos > 0 && (
         <div className="mt-3 rounded-2xl border border-amber-500/40 bg-amber-950/20 p-4">
           <p className="text-sm font-black text-amber-200">
-            {com.cantidadSinDatos} cobro(s) web sin comisión disponible por {dinero(com.brutoSinDatos)}. No se asumió comisión $0: ese bruto está sumado al saldo de Mercado Pago sin descontarle cargos, así que el saldo real puede ser menor.
+            {com.cantidadSinDatos} cobro(s) web sin comisión disponible por {dinero(com.brutoSinDatos)}. No se asumió comisión $0: ese bruto está sumado al saldo de Transferencia sin descontarle cargos, así que el saldo real puede ser menor.
           </p>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -934,7 +935,7 @@ function BloqueComisionesWeb({ com }: { com: ComisionesWebResumen | null }) {
           )}
         </div>
       )}
-      <p className="mt-2 text-[11px] text-white/30">Los cargos salen de lo que informó Mercado Pago por cada pago (comisión + retenciones), no de una tasa estimada. El revenue y las métricas comerciales siguen usando el bruto; el saldo de Mercado Pago usa el neto.</p>
+      <p className="mt-2 text-[11px] text-white/30">Los cargos salen de lo que informó Mercado Pago por cada pago (comisión + retenciones), no de una tasa estimada. El revenue y las métricas comerciales siguen usando el bruto; el saldo de Transferencia usa el neto.</p>
     </div>
   );
 }
@@ -1072,7 +1073,7 @@ function TabResumen({ resumen }: { resumen: ResumenApi }) {
 
       <BloqueComisionesWeb com={r.comisionesWeb} />
 
-      {/* Ingresos por fuente (Efectivo / Mercado Pago) */}
+      {/* Ingresos por fuente (Efectivo / Transferencia) */}
       <div>
         <h2 className="mb-3 text-lg font-black uppercase text-red-500">Ingresos por fuente</h2>
         <div className="grid grid-cols-2 gap-3">
@@ -1101,7 +1102,7 @@ function TabResumen({ resumen }: { resumen: ResumenApi }) {
             </div>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-white/30">El saldo inicial es general (no se divide por fuente). Acá ves solo el movimiento de caja por Efectivo / Mercado Pago.</p>
+        <p className="mt-2 text-[11px] text-white/30">El saldo inicial es general (no se divide por fuente). Acá ves solo el movimiento de caja por Efectivo / Transferencia.</p>
       </div>
 
       {/* Saldo actual disponible (saldo inicial de la fuente + neto del mes) */}
@@ -1289,7 +1290,7 @@ function TabCierre({ mes, cierre, onHecho }: { mes: string; cierre: CierreApi | 
   }
 
   async function cerrar() {
-    if (!hayReal) { alert("Cargá el saldo real de Efectivo y de Mercado Pago."); return; }
+    if (!hayReal) { alert("Cargá el saldo real de Efectivo y de Transferencia."); return; }
     if (!confirm(`¿Cerrar ${labelMes(mes)}? No se podrán cargar movimientos hasta reabrirlo.`)) return;
     setGuardando(true);
     try {
@@ -1374,10 +1375,10 @@ function TabCierre({ mes, cierre, onHecho }: { mes: string; cierre: CierreApi | 
           {difEf !== null && <p className={`mt-1 text-sm font-black ${Math.abs(difEf) < 1 ? "text-green-400" : "text-amber-400"}`}>Dif. Efectivo: {dinero(difEf)}</p>}
         </div>
         <div className="rounded-2xl border border-white/10 bg-black p-4">
-          <label className="mb-1 block text-[10px] font-black uppercase tracking-[0.18em] text-white/40">Saldo real Mercado Pago</label>
+          <label className="mb-1 block text-[10px] font-black uppercase tracking-[0.18em] text-white/40">Saldo real Transferencia</label>
           <input type="number" value={realMp} disabled={cerrado} onChange={(e) => setRealMp(e.target.value)} placeholder="0" className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-lg font-black outline-none focus:border-red-500 disabled:opacity-50" />
           <p className="mt-1 text-[10px] text-white/35">Teórico: {dinero(cierre.saldo_teorico_mp)}</p>
-          {difMp !== null && <p className={`mt-1 text-sm font-black ${Math.abs(difMp) < 1 ? "text-green-400" : "text-amber-400"}`}>Dif. MP: {dinero(difMp)}</p>}
+          {difMp !== null && <p className={`mt-1 text-sm font-black ${Math.abs(difMp) < 1 ? "text-green-400" : "text-amber-400"}`}>Dif. Transferencia: {dinero(difMp)}</p>}
         </div>
         <div className="rounded-2xl border border-white/10 bg-black p-4">
           <label className="mb-1 block text-[10px] font-black uppercase tracking-[0.18em] text-white/40">Observaciones</label>
@@ -1385,10 +1386,10 @@ function TabCierre({ mes, cierre, onHecho }: { mes: string; cierre: CierreApi | 
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-2 text-sm">
-        <span className="font-black uppercase text-white/60">Saldo real general (Efectivo + MP)</span>
+        <span className="font-black uppercase text-white/60">Saldo real general (Efectivo + Transferencia)</span>
         <span className="font-black">{hayReal ? dinero(realGeneral) : "—"}{difGeneral !== null && <span className={`ml-3 ${Math.abs(difGeneral) < 1 ? "text-green-400" : "text-amber-400"}`}>Dif: {dinero(difGeneral)}</span>}</span>
       </div>
-      <p className="text-xs text-white/35">El cierre oficial es general, pero se carga por fuente. El mes siguiente arranca con el saldo real de Efectivo y de Mercado Pago por separado.</p>
+      <p className="text-xs text-white/35">El cierre oficial es general, pero se carga por fuente. El mes siguiente arranca con el saldo real de Efectivo y de Transferencia por separado.</p>
 
       {/* B) Desglose por fuente */}
       <div>
@@ -1493,7 +1494,7 @@ function TabCierre({ mes, cierre, onHecho }: { mes: string; cierre: CierreApi | 
                 <p className="mb-2 text-[11px] text-white/40">Entra caja pero no es facturación (no cuenta como revenue ni resultado operativo).</p>
                 {det.financiamiento.items.map((i) => (
                   <div key={i.id} className="flex items-center justify-between py-1 text-xs">
-                    <span className="text-white/60">{i.fecha.slice(8)}/{i.fecha.slice(5, 7)} · {i.descripcion} {i.fuente ? `(${i.fuente === "efectivo" ? "Efectivo" : "MP"})` : ""}</span>
+                    <span className="text-white/60">{i.fecha.slice(8)}/{i.fecha.slice(5, 7)} · {i.descripcion} {i.fuente ? `(${nombreFuente(i.fuente)})` : ""}</span>
                     <span className="font-black text-amber-400">{dinero(i.monto)}</span>
                   </div>
                 ))}
@@ -1519,7 +1520,7 @@ function RubroFila({ nombre, total, base, cantidad, ef, mp, movimientos }: { nom
     <div className="flex items-center justify-between gap-3 text-xs">
       <div className="min-w-0">
         <span className="font-bold text-white/70">{nombre}</span>
-        <span className="ml-2 text-white/30">{base > 0 ? `${Math.round((total / base) * 100)}%` : ""}{cantidad ? ` · ${cantidad} mov.` : ""}{(ef || mp) ? ` · Ef ${dinero(ef || 0)} / MP ${dinero(mp || 0)}` : ""}</span>
+        <span className="ml-2 text-white/30">{base > 0 ? `${Math.round((total / base) * 100)}%` : ""}{cantidad ? ` · ${cantidad} mov.` : ""}{(ef || mp) ? ` · Ef ${dinero(ef || 0)} / Transf. ${dinero(mp || 0)}` : ""}</span>
       </div>
       <span className="shrink-0 font-black">{dinero(total)}</span>
     </div>
@@ -1534,7 +1535,7 @@ function RubroFila({ nombre, total, base, cantidad, ef, mp, movimientos }: { nom
           <div key={m.id} className="flex items-start justify-between gap-3 py-1 text-[11px]">
             <div className="min-w-0">
               <span className="text-white/60">{m.fecha.slice(8)}/{m.fecha.slice(5, 7)} · {m.descripcion || "Sin descripción"}</span>
-              <span className="ml-1 text-white/30">{m.fuente ? (m.fuente === "efectivo" ? "· Efectivo" : "· MP") : ""}{m.origen && m.origen !== "manual" ? ` · ${m.origen}` : ""}</span>
+              <span className="ml-1 text-white/30">{m.fuente ? `· ${nombreFuente(m.fuente)}` : ""}{m.origen && m.origen !== "manual" ? ` · ${m.origen}` : ""}</span>
               {m.observaciones && <div className="text-white/30">{m.observaciones}</div>}
             </div>
             <span className="shrink-0 font-bold text-white/70">{dinero(m.monto)}</span>
@@ -2197,7 +2198,7 @@ function SeccionInicializar({ onHecho }: { onHecho: () => void }) {
   useEffect(() => { cargar(mes); }, [mes, cargar]);
 
   async function guardar() {
-    if (efectivo === "" && mp === "") { alert("Cargá el saldo inicial (Efectivo y/o Mercado Pago)."); return; }
+    if (efectivo === "" && mp === "") { alert("Cargá el saldo inicial (Efectivo y/o Transferencia)."); return; }
     if ((efectivo !== "" && !Number.isFinite(Number(efectivo))) || (mp !== "" && !Number.isFinite(Number(mp)))) { alert("Saldo inválido."); return; }
     setGuardando(true);
     try {
@@ -2214,7 +2215,7 @@ function SeccionInicializar({ onHecho }: { onHecho: () => void }) {
         <h3 className="text-sm font-black uppercase text-red-500">Inicializar saldo</h3>
         {inicializado && <span className="rounded-full border border-green-500/40 px-3 py-0.5 text-[10px] font-black uppercase text-green-400">Mes inicializado</span>}
       </div>
-      <p className="mb-4 text-xs text-white/40">Con cuánta plata arranca el mes. Cargalo por fuente (Efectivo y/o Mercado Pago); el saldo inicial del mes es el total general. Solo mueve la caja: no cuenta como ingreso, costo, gasto ni métrica. Los meses siguientes arrancan solos con el saldo real del cierre anterior.</p>
+      <p className="mb-4 text-xs text-white/40">Con cuánta plata arranca el mes. Cargalo por fuente (Efectivo y/o Transferencia); el saldo inicial del mes es el total general. Solo mueve la caja: no cuenta como ingreso, costo, gasto ni métrica. Los meses siguientes arrancan solos con el saldo real del cierre anterior.</p>
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <label className="mb-1 block text-[10px] font-black uppercase tracking-[0.18em] text-white/40">Mes</label>
@@ -2225,7 +2226,7 @@ function SeccionInicializar({ onHecho }: { onHecho: () => void }) {
           <input type="number" value={efectivo} onChange={(e) => setEfectivo(e.target.value)} placeholder="$ 0" className="w-36 rounded-xl border border-white/15 bg-black px-3 py-2 text-sm font-bold outline-none placeholder:text-white/25 focus:border-red-500" />
         </div>
         <div>
-          <label className="mb-1 block text-[10px] font-black uppercase tracking-[0.18em] text-white/40">Mercado Pago</label>
+          <label className="mb-1 block text-[10px] font-black uppercase tracking-[0.18em] text-white/40">Transferencia</label>
           <input type="number" value={mp} onChange={(e) => setMp(e.target.value)} placeholder="$ 0" className="w-36 rounded-xl border border-white/15 bg-black px-3 py-2 text-sm font-bold outline-none placeholder:text-white/25 focus:border-red-500" />
         </div>
         <div>

@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 
   const cuentaDestino = String(body.cuenta_destino || "").trim();
   if (!["efectivo", "mercado_pago"].includes(cuentaDestino)) {
-    return NextResponse.json({ error: "Elegí dónde entra la plata (Efectivo o Mercado Pago)" }, { status: 400 });
+    return NextResponse.json({ error: "Elegí dónde entra la plata (Efectivo o Transferencia)" }, { status: 400 });
   }
 
   const acreedor = String(body.acreedor || "").trim().slice(0, 150);

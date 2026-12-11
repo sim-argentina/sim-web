@@ -248,13 +248,13 @@ const M = (pesos: number) => Math.round(pesos * 100); // pesos → centavos
 // ── 13. Cuenta financiera: Transferencia (todo lo no-efectivo) ──────────────
 {
   // La comisión de Getnet se descuenta de la cuenta no-efectivo (la que en el
-  // panel se llama "Mercado Pago" y agrupa MP, Payway y Getnet), nunca de Efectivo.
+  // panel se llama "Transferencia" y agrupa MP, Payway y Getnet), nunca de Efectivo.
   // Y una transferencia no tiene comisión ni consume cupo.
   const r = registrar([pago("transferencia", 300000, "Getnet"), pago("efectivo", 1000, "Getnet")], "2026-12-10");
   assert.ok(r.every((p) => !("comision" in p)), "efectivo y transferencia: sin comisión");
   assert.equal(esPagoElegiblePromo(pago("transferencia", 300000), "getnet"), false);
   const fin = leer("lib/finanzas.ts");
-  assert.ok(/if \(m === "efectivo" \|\| m === "cash"\) return "efectivo";\s*\/\/[^\n]*\n\s*return "mercado_pago";/.test(fin), "todo lo no-efectivo va a la cuenta Transferencia/MP");
+  assert.ok(/if \(m === "efectivo" \|\| m === "cash"\) return "efectivo";(\s*\/\/[^\n]*\n)*\s*return "mercado_pago";/.test(fin), "todo lo no-efectivo va a la cuenta Transferencia/MP");
 }
 
 // ── 14. Pagos mixtos ────────────────────────────────────────────────────────

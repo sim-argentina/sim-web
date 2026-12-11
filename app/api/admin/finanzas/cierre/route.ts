@@ -190,7 +190,7 @@ export async function POST(req: Request) {
   } else {
     real = Number(body.saldo_real);
     if (body.saldo_real === undefined || body.saldo_real === null || body.saldo_real === "" || !Number.isFinite(real) || Math.abs(real) > 1e13) {
-      return NextResponse.json({ error: "Cargá el saldo real de Efectivo y de Mercado Pago del mes" }, { status: 400 });
+      return NextResponse.json({ error: "Cargá el saldo real de Efectivo y de Transferencia del mes" }, { status: 400 });
     }
   }
 

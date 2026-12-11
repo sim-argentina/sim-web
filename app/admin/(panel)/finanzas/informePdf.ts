@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { nombreFuente } from "@/lib/finanzasFuentes";
 
 // Informe PDF explicativo del cierre mensual de Finanzas SIM. 100% client-side
 // (jsPDF) para no depender del bundling serverless de Vercel. Determinístico a
@@ -85,7 +86,7 @@ const fechaCorta = (iso: string) => {
   const p = String(iso).slice(0, 10).split("-");
   return p.length === 3 ? `${p[2]}/${p[1]}` : String(iso);
 };
-const fuenteLabel = (f: string | null) => (f === "efectivo" ? "Efectivo" : f === "mercado_pago" ? "MP" : "-");
+const fuenteLabel = (f: string | null) => (f === "efectivo" || f === "mercado_pago" ? nombreFuente(f) : "-");
 const titulizar = (s: string) => s.replace(/_/g, " ").replace(/^\w/, (ch) => ch.toUpperCase());
 const recortar = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}...` : s);
 
@@ -181,7 +182,7 @@ function construirAnalisis(c: InformeCierre, deudas?: InformeDeuda[]): Bullet[] 
   if (cw && cw.cantidadSinDatos > 0) {
     out.push({
       label: "Faltan datos",
-      texto: `Hay ${cw.cantidadSinDatos} cobro(s) web por ${money(cw.brutoSinDatos)} sin comisión disponible: ese bruto está contado sin descontarle cargos, así que el saldo de Mercado Pago puede ser menor.`,
+      texto: `Hay ${cw.cantidadSinDatos} cobro(s) web por ${money(cw.brutoSinDatos)} sin comisión disponible: ese bruto está contado sin descontarle cargos, así que el saldo de Transferencia puede ser menor.`,
     });
   }
 
@@ -245,7 +246,7 @@ function construirAnalisis(c: InformeCierre, deudas?: InformeDeuda[]): Bullet[] 
     } else if (rel < 0.02) {
       out.push({ label: "Cierre", texto: `Diferencia de cierre baja: ${money(c.diferencia_guardada)} sobre un teórico de ${money(c.saldo_teorico_general)} (${pct(rel)}).` });
     } else {
-      const donde = Math.abs(c.diferencia_efectivo ?? 0) >= Math.abs(c.diferencia_mp ?? 0) ? "Efectivo" : "Mercado Pago";
+      const donde = Math.abs(c.diferencia_efectivo ?? 0) >= Math.abs(c.diferencia_mp ?? 0) ? "Efectivo" : "Transferencia";
       out.push({ label: "Cierre", texto: `Diferencia de cierre ALTA: ${money(c.diferencia_guardada)} (${pct(rel)} del teórico), concentrada en ${donde}. Conviene revisar movimientos sin cargar o el arqueo de esa fuente.` });
     }
   } else {
@@ -655,7 +656,7 @@ export function generarInformePdf(args: {
   }
 
   // ── 11) Cierre por fuente ──────────────────────────────────────────────────
-  heading("Cierre por fuente", "Efectivo y Mercado Pago por separado. Los egresos incluyen costos, gastos, Mi sueldo, inversiones y pagos de deuda.");
+  heading("Cierre por fuente", "Efectivo y Transferencia por separado (Transferencia agrupa Mercado Pago, Payway y Getnet). Los egresos incluyen costos, gastos, Mi sueldo, inversiones y pagos de deuda.");
   const filaFuente = (f: PorFuente | undefined, realF?: number | null, teoF?: number, iniF?: number, difF?: number | null) => [
     money(iniF ?? f?.saldoInicial),
     money(f?.ingresos),
@@ -675,7 +676,7 @@ export function generarInformePdf(args: {
     ],
     [
       ["Efectivo", ...filaFuente(ef, c.saldo_real_efectivo, c.saldo_teorico_efectivo, c.saldo_inicial_efectivo, c.diferencia_efectivo)],
-      ["Mercado Pago", ...filaFuente(mp, c.saldo_real_mp, c.saldo_teorico_mp, c.saldo_inicial_mp, c.diferencia_mp)],
+      ["Transferencia", ...filaFuente(mp, c.saldo_real_mp, c.saldo_teorico_mp, c.saldo_inicial_mp, c.diferencia_mp)],
       [
         "General",
         money(c.saldo_inicial_general),

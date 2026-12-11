@@ -59,7 +59,7 @@ export async function validarMovimiento(body: Record<string, unknown>): Promise<
     }
   }
 
-  // Las cuentas deben existir y estar ACTIVAS (solo Efectivo / Mercado Pago).
+  // Las cuentas deben existir y estar ACTIVAS (solo Efectivo / Transferencia).
   const idsCuentas = [cuentaOrigen, cuentaDestino].filter(Boolean) as string[];
   if (idsCuentas.length > 0) {
     const { data, error } = await supabaseAdmin
@@ -68,7 +68,7 @@ export async function validarMovimiento(body: Record<string, unknown>): Promise<
       .eq("activa", true)
       .in("id", idsCuentas);
     if (error || (data || []).length !== new Set(idsCuentas).size) {
-      return { ok: false, error: "Cuenta inválida o inactiva (usá Efectivo o Mercado Pago)" };
+      return { ok: false, error: "Cuenta inválida o inactiva (usá Efectivo o Transferencia)" };
     }
   }
   if (categoriaId) {

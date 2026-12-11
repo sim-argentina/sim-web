@@ -1,7 +1,7 @@
 // Módulo Finanzas — helpers server-side.
 //
 // Modelo de caja de SIM (simplificado):
-// - Todo es SIM (sin ámbitos). Cuentas/fuentes: solo Efectivo y Mercado Pago.
+// - Todo es SIM (sin ámbitos). Cuentas/fuentes: solo Efectivo y Transferencia (tipo interno mercado_pago).
 // - Saldo inicial GENERAL por mes (no por cuenta).
 // - "Mi sueldo": monto mensual asignado; los gastos personales son egresos
 //   clasificados como sueldo_personal que salen de la caja del stand.
@@ -20,6 +20,7 @@ import {
 import { diasEnMes as diasEnMesPuro, rangoMes as rangoMesPuro, rangoMesAr } from "@/lib/finanzasMes";
 import { minutosComercialesStand } from "@/lib/metricasStand";
 import type { OcupacionStandV2 } from "@/lib/finanzasOcupacion";
+import { nombreFuente } from "@/lib/finanzasFuentes";
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -163,7 +164,8 @@ export { diasEnMes, rangoMes, rangoMesAr, ultimoDiaMes } from "@/lib/finanzasMes
 export function metodoACuentaTipo(metodo: string): CuentaTipo {
   const m = metodo.toLowerCase().trim();
   if (m === "efectivo" || m === "cash") return "efectivo";
-  // Todo lo no-efectivo (transferencia/banco/débito/crédito/qr/mp/…) va a Mercado Pago.
+  // Todo lo no-efectivo (transferencia/banco/débito/crédito/qr/mp/…) va a la cuenta
+  // Transferencia (tipo interno "mercado_pago"): agrupa Mercado Pago, Payway y Getnet.
   return "mercado_pago";
 }
 
@@ -656,7 +658,7 @@ export function resumirMes(params: {
     cuentaTipoById[c.id] = tipo;
     porFuenteMap[tipo] = porFuenteMap[tipo] || {
       tipo,
-      nombre: c.nombre,
+      nombre: nombreFuente(tipo),
       ingresos: 0,
       financiamiento: 0,
       costos: 0,

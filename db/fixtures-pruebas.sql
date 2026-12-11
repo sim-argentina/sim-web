@@ -18,11 +18,12 @@
 -- ============================================================================
 
 -- ── Cuentas ─────────────────────────────────────────────────────────────────
--- El modelo de Finanzas tiene exactamente dos fuentes: Efectivo y Mercado Pago.
+-- El modelo de Finanzas tiene exactamente dos fuentes: Efectivo y Transferencia
+-- (tipo interno 'mercado_pago'; agrupa Mercado Pago, Payway y Getnet).
 -- Todo lo que no es efectivo (transferencia, débito, crédito, QR) cae en la segunda.
 insert into public.fin_cuentas (nombre, ambito, tipo, activa, orden) values
   ('Efectivo',     'sim', 'efectivo',     true, 1),
-  ('Mercado Pago', 'sim', 'mercado_pago', true, 2)
+  ('Transferencia', 'sim', 'mercado_pago', true, 2)
 on conflict (nombre) do nothing;
 
 -- ── Categorías ──────────────────────────────────────────────────────────────

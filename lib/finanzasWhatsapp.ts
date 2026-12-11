@@ -12,6 +12,7 @@ import {
 } from "@/lib/finanzas";
 import { validarMovimiento } from "@/lib/finanzasValidation";
 import { validarEvento, sumarMesesFecha, hoyISO } from "@/lib/finanzasEventos";
+import { nombreFuente } from "@/lib/finanzasFuentes";
 
 // ── Planes (serializables a JSON, se guardan como interpretacion_json) ──────────
 
@@ -177,7 +178,7 @@ const PIE = "\n\nRespondé OK para guardar o CANCELAR.";
 export async function resumenPlan(plan: Plan): Promise<string> {
   const [cuentas, categorias] = await Promise.all([getCuentas(), getCategorias()]);
   const nombreCuenta = (id: string | null) => cuentas.find((c: FinCuenta) => c.id === id)?.nombre || "—";
-  const nombreCuentaTipo = (tipo: string) => (tipo === "efectivo" ? "Efectivo" : "Mercado Pago");
+  const nombreCuentaTipo = (tipo: string) => nombreFuente(tipo);
   const nombreCat = (id: string | null) => categorias.find((c) => c.id === id)?.nombre || "sin categoría";
 
   if (plan.kind === "transferencia") {

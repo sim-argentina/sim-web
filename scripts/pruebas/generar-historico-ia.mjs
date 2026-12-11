@@ -511,7 +511,7 @@ w("-- tipo ingreso, sin financiamiento y sin ajuste inicial: así los toma la co
 w("-- canónica, imputados por mes contable.");
 w("insert into public.fin_movimientos (fecha, mes_contable, ambito, tipo, clasificacion, cuenta_origen_id, categoria_id, descripcion, monto, origen, creado_por)");
 w("select v.fecha::date, v.mes, 'sim', 'ingreso', 'ingreso',");
-w("       (select id from public.fin_cuentas where nombre = 'Mercado Pago' limit 1),");
+w("       (select id from public.fin_cuentas where ambito = 'sim' and tipo = 'mercado_pago' and activa order by orden limit 1),");
 w("       (select id from public.fin_categorias where tipo = 'ingreso' order by nombre limit 1),");
 w("       v.detalle, v.monto, 'manual', " + q(MARCA));
 w("from (values");

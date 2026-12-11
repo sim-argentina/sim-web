@@ -14,7 +14,7 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => ({}) as Record<string, unknown>);
 
-  // Transferencia entre cuentas SIM (Efectivo ↔ Mercado Pago). Sin ámbitos.
+  // Transferencia entre cuentas SIM (Efectivo ↔ Transferencia). Sin ámbitos.
   const val = await validarMovimiento({
     ...body,
     tipo: "transferencia",
